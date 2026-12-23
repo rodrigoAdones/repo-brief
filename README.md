@@ -47,6 +47,10 @@ Claude Code 2.1.277 and later reads `AGENTS.md` when there is no `CLAUDE.md`, so
 
 It also lists languages, frameworks such as Next.js, Laravel or ASP.NET Core, versions, top-level directories, CI files and the main documents. Files in `.gitignore` are skipped.
 
+## Feedback
+
+[Open an issue](https://github.com/rodrigoAdones/repo-brief/issues/new/choose) if a command is wrong or missing, or to suggest a language or tool. repo-brief collects no usage data, so issues are how we learn about problems. Report vulnerabilities [in private](https://github.com/rodrigoAdones/repo-brief/security/advisories/new).
+
 ## Development
 
 ```sh
@@ -55,7 +59,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
 
-The scope of the first version is in [docs/v1-scope.md](docs/v1-scope.md), and the steps to publish a version are in [docs/releasing.md](docs/releasing.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to propose a change. The scope of the first version is in [docs/v1-scope.md](docs/v1-scope.md), and the steps to publish a version are in [docs/releasing.md](docs/releasing.md).
 
 ## License
 

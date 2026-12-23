@@ -1,0 +1,43 @@
+name: Bug report
+description: Something is wrong, missing or fails
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove private names, paths and commands before pasting anything.
+        For a vulnerability, use the [private form](https://github.com/rodrigoAdones/repo-brief/security/advisories/new) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of `repo-brief --dry-run`
+      description: Include the warnings and errors. This command writes nothing.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: repository
+    attributes:
+      label: Repository
+      description: A link if it is public. If not, the files that matter, such as `package.json` or `pyproject.toml`, without private data.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `repo-brief --version`
+      placeholder: repo-brief 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options: [Linux, macOS, Windows, Other]
+    validations:
+      required: true
