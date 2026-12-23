@@ -37,7 +37,7 @@ Since version 2.1.277, [Claude Code reads `AGENTS.md`](https://code.claude.com/d
 - Cursor rules and formats for other agents.
 - Refining the text with the user's own AI.
 - GitHub app and a version for teams.
-- Publishing to crates.io, npm or Homebrew.
+- Prebuilt binaries, npm and Homebrew.
 
 ## Known limits
 

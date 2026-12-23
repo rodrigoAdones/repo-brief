@@ -1,0 +1,21 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
+
+First version.
+
+### Added
+
+- Scan a repository offline, without AI and without running anything from it, and write its `AGENTS.md`.
+- Commands to install, build, run, test, lint and format for Rust, Node.js, Python, PHP, Go, Java, Kotlin, C#, F# and Visual Basic, plus `Makefile` and `justfile` targets.
+- Update only the generated block, keeping the text around it.
+- `--append` to add the block to an existing `AGENTS.md`.
+- `--claude` to make `CLAUDE.md` import `AGENTS.md`.
+- `--dry-run` to print the result without writing it.
+
+[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rodrigoAdones/repo-brief/releases/tag/v0.1.0

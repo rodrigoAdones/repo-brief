@@ -7,6 +7,7 @@
 
 - Name: repo-brief
 - Languages: Rust
+- Versions: Rust 1.88
 - Top-level directories: `docs/`, `src/`, `tests/`
 
 ## Commands

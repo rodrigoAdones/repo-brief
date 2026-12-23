@@ -1,14 +1,19 @@
 # repo-brief
 
+[![crates.io](https://img.shields.io/crates/v/repo-brief.svg)](https://crates.io/crates/repo-brief)
+[![CI](https://github.com/rodrigoAdones/repo-brief/actions/workflows/ci.yml/badge.svg)](https://github.com/rodrigoAdones/repo-brief/actions/workflows/ci.yml)
+
 Scan a repository and write the `AGENTS.md` that coding agents need. It works offline, uses no AI and never runs anything from the repository, so the same files always give the same result.
 
 ## Install
 
-You need a recent stable Rust toolchain.
+You need Rust 1.88 or later.
 
 ```sh
-cargo install --git https://github.com/rodrigoAdones/repo-brief
+cargo install repo-brief --locked
 ```
+
+Run the same command to update. Changes are listed in the [changelog](CHANGELOG.md).
 
 ## Use
 
@@ -50,7 +55,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
 
-The scope of the first version is in [docs/v1-scope.md](docs/v1-scope.md).
+The scope of the first version is in [docs/v1-scope.md](docs/v1-scope.md), and the steps to publish a version are in [docs/releasing.md](docs/releasing.md).
 
 ## License
 
