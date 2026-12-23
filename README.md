@@ -37,9 +37,10 @@ Claude Code 2.1.277 and later reads `AGENTS.md` when there is no `CLAUDE.md`, so
 | PHP | `composer.json` scripts, Laravel, Symfony, PHPUnit, Pest, Pint, PHP CS Fixer, PHP_CodeSniffer, PHPStan |
 | Go | `go.mod`, golangci-lint |
 | Java and Kotlin | Gradle or Maven, with their wrappers |
+| C#, F# and Visual Basic | Solutions and projects, `dotnet format`, CSharpier, and MSBuild for .NET Framework |
 | Any | `Makefile` and `justfile` targets |
 
-It also lists languages, frameworks such as Next.js, Laravel or Django, versions, top-level directories, CI files and the main documents. Files in `.gitignore` are skipped.
+It also lists languages, frameworks such as Next.js, Laravel or ASP.NET Core, versions, top-level directories, CI files and the main documents. Files in `.gitignore` are skipped.
 
 ## Development
 
