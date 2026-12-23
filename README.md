@@ -32,7 +32,7 @@ Claude Code 2.1.277 and later reads `AGENTS.md` when there is no `CLAUDE.md`, so
 | | Commands from |
 | --- | --- |
 | Rust | `Cargo.toml`, workspaces, clippy and rustfmt when CI or a config file uses them |
-| Node.js | `package.json` scripts, with npm, pnpm, yarn or bun |
+| Node.js | `package.json` scripts, with npm, pnpm, yarn or bun, and gulp |
 | Python | `pyproject.toml`, `requirements.txt`, uv, Poetry, PDM, pytest, ruff, flake8, black, mypy, pyright, and the main script of small projects |
 | PHP | `composer.json` scripts, Laravel, Symfony, PHPUnit, Pest, Pint, PHP CS Fixer, PHP_CodeSniffer, PHPStan |
 | Go | `go.mod`, golangci-lint |

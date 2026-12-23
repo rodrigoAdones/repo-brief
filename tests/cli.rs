@@ -173,6 +173,28 @@ fn old_laravel_projects_use_phpunit() {
 }
 
 #[test]
+fn reads_versions_and_assets_of_old_laravel_projects() {
+    let text = agents(&[
+        (
+            "composer.json",
+            r#"{"require":{"laravel/framework":"5.0.*"}}"#,
+        ),
+        (
+            "composer.lock",
+            r#"{"packages":[{"name":"laravel/framework","require":{"php":">=5.4.0"}}]}"#,
+        ),
+        ("package.json", r#"{"devDependencies":{"gulp":"^3.8.8"}}"#),
+        ("gulpfile.js", ""),
+        ("readme.md", ""),
+    ]);
+    assert!(text.contains(
+        "- Versions: Node.js below 12 (gulp 3 fails on later versions), PHP ≥5.4.0 (minimum for Laravel)\n"
+    ));
+    assert!(text.contains("- Build: `npx gulp`\n"));
+    assert!(text.contains("- `readme.md`:"));
+}
+
+#[test]
 fn composer_scripts_win_over_defaults() {
     let text = agents(&[(
         "composer.json",
