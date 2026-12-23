@@ -29,6 +29,7 @@ Before finishing a change, run the test, lint and format commands for the part y
 ## Read when relevant
 
 - `README.md`: what the project does and how to use it
+- `CONTRIBUTING.md`: how to contribute
 - `docs/`: project documentation
 <!-- repo-brief:end -->
 

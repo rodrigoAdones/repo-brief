@@ -1,0 +1,22 @@
+name: Suggestion
+description: A language, a tool or an improvement you miss
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What is missing?
+      description: The language, tool or behavior, and what you would use it for.
+    validations:
+      required: true
+  - type: input
+    id: example
+    attributes:
+      label: Public repository that would benefit
+      description: A real example is the best way to get the detection right.
+      placeholder: https://github.com/owner/repository
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should AGENTS.md say for it?
+      description: For example, the commands to install, test and lint.
