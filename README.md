@@ -49,3 +49,7 @@ cargo fmt
 ```
 
 The scope of the first version is in [docs/alcance-v1.md](docs/alcance-v1.md) (in Spanish).
+
+## License
+
+[MIT](LICENSE)
