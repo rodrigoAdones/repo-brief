@@ -11,7 +11,7 @@ First version.
 ### Added
 
 - Scan a repository offline, without AI and without running anything from it, and write its `AGENTS.md`.
-- Commands to install, build, run, test, lint and format for Rust, Node.js, Python, PHP, Go, Java and Kotlin, plus `Makefile` and `justfile` targets.
+- Commands to install, build, run, test, lint and format for Rust, Node.js, Python, PHP, Go, Java, Kotlin, C#, F# and Visual Basic, plus `Makefile` and `justfile` targets.
 - Update only the generated block, keeping the text around it.
 - `--append` to add the block to an existing `AGENTS.md`.
 - `--claude` to make `CLAUDE.md` import `AGENTS.md`.
