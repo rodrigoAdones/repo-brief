@@ -262,6 +262,132 @@ fn finds_python_tests_without_configuration() {
     assert!(text.contains("- Test: `python -m unittest discover -s tests`\n"));
 }
 
+const WEB: &str = r#"<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"#;
+const TESTS: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>"#;
+
+#[test]
+fn reads_dotnet_solutions() {
+    let text = agents(&[
+        (
+            "Shop.sln",
+            "Project(\"{9A}\") = \"Web\", \"src\\Web\\Web.csproj\", \"{22}\"\nEndProject\nProject(\"{9A}\") = \"T\", \"tests\\T\\T.csproj\", \"{23}\"\n",
+        ),
+        ("src/Web/Web.csproj", WEB),
+        ("tests/T/T.csproj", TESTS),
+        ("src/Web/Program.cs", ""),
+        (".editorconfig", "[*.cs]\ncsharp_indent = true\n"),
+        ("global.json", r#"{"sdk":{"version":"8.0.100"}}"#),
+    ]);
+    assert!(text.contains("- Name: Shop\n- Languages: C#\n- Frameworks: ASP.NET Core\n"));
+    assert!(text.contains("- Versions: .NET 8.0 (SDK 8.0.100)\n"));
+    assert!(text.contains(
+        "### .NET\n\n- Install: `dotnet restore`\n- Build: `dotnet build`\n- Run: `dotnet run --project src/Web/Web.csproj`\n- Test: `dotnet test`\n- Format: `dotnet format`\n"
+    ));
+    assert_eq!(text.matches("### .NET").count(), 1);
+}
+
+#[test]
+fn names_the_solution_when_there_are_several() {
+    let shop = r#"<Solution><Project Path="src/Web/Web.csproj" /><Project Path="T/T.csproj" /></Solution>"#;
+    let text = agents(&[
+        (
+            "All.slnx",
+            r#"<Solution><Project Path="T/T.csproj" /></Solution>"#,
+        ),
+        ("Shop.slnx", shop),
+        ("src/Web/Web.csproj", WEB),
+        ("T/T.csproj", TESTS),
+        (
+            "global.json",
+            r#"{"test":{"runner":"Microsoft.Testing.Platform"}}"#,
+        ),
+    ]);
+    assert!(text.contains("- Build: `dotnet build Shop.slnx`\n"));
+    assert!(text.contains("- Test: `dotnet test --solution Shop.slnx`\n"));
+    assert!(!text.contains("All.slnx"));
+}
+
+#[test]
+fn prefers_the_solution_that_ci_uses() {
+    let text = agents(&[
+        (
+            "All.slnx",
+            r#"<Solution><Project Path="A/A.csproj" /><Project Path="T/T.csproj" /></Solution>"#,
+        ),
+        (
+            "Shop.slnx",
+            r#"<Solution><Project Path="A/A.csproj" /></Solution>"#,
+        ),
+        ("A/A.csproj", WEB),
+        ("T/T.csproj", TESTS),
+        (
+            ".github/workflows/ci.yml",
+            "- run: dotnet build ./Shop.slnx\n",
+        ),
+    ]);
+    assert!(text.contains("- Build: `dotnet build Shop.slnx`\n"));
+}
+
+#[test]
+fn an_aspire_host_is_the_program_to_run() {
+    let host = r#"<Project Sdk="Microsoft.NET.Sdk"><OutputType>Exe</OutputType><PackageReference Include="Aspire.Hosting.AppHost" /></Project>"#;
+    let text = agents(&[
+        (
+            "S.slnx",
+            r#"<Solution><Project Path="Host/Host.csproj" /><Project Path="Web/Web.csproj" /></Solution>"#,
+        ),
+        ("Host/Host.csproj", host),
+        ("Web/Web.csproj", WEB),
+    ]);
+    assert!(text.contains("- Frameworks: ASP.NET Core, Aspire\n"));
+    assert!(text.contains("- Run: `dotnet run --project Host/Host.csproj`\n"));
+    assert_eq!(text.matches("- Run:").count(), 1);
+}
+
+#[test]
+fn reads_dotnet_projects_without_a_solution() {
+    let text = agents(&[
+        ("api/Api.csproj", WEB),
+        ("api.tests/Api.Tests.csproj", TESTS),
+    ]);
+    assert!(text.contains("### .NET in `api/`"));
+    assert!(text.contains("- Run: `dotnet run --project Api.csproj`\n"));
+    assert!(text.contains("### .NET in `api.tests/`"));
+    assert_eq!(text.matches("dotnet test").count(), 1);
+}
+
+#[test]
+fn old_dotnet_framework_projects_use_msbuild() {
+    let text = agents(&[
+        (
+            "Old App.sln",
+            "Project(\"{9A}\") = \"A\", \"A\\A.csproj\", \"{2}\"",
+        ),
+        (
+            "A/A.csproj",
+            "<Project ToolsVersion=\"4.0\"><TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion></Project>",
+        ),
+    ]);
+    assert!(text.contains("- Build: `msbuild \"Old App.sln\"`\n"));
+    assert!(text.contains(".NET Framework 4.7.2"));
+    assert!(!text.contains("dotnet"));
+}
+
+#[test]
+fn uses_csharpier_when_it_is_a_tool_of_the_project() {
+    let text = agents(&[
+        ("App.csproj", WEB),
+        (
+            ".config/dotnet-tools.json",
+            r#"{"tools":{"csharpier":{"version":"1.2.0"}}}"#,
+        ),
+        (".editorconfig", "csharp_x = 1"),
+    ]);
+    assert!(text.contains("- Set up once: `dotnet tool restore`\n"));
+    assert!(text.contains("- Format: `dotnet csharpier format .`\n"));
+    assert!(!text.contains("dotnet format"));
+}
+
 #[test]
 fn uv_workspace_members_run_through_uv() {
     let member = "[project]\nname = \"api\"\ndependencies = [\"pytest\"]\n[build-system]\n";

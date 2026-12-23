@@ -1,5 +1,6 @@
 //! Reads a repository and collects facts. Never runs anything from it.
 
+mod dotnet;
 mod go;
 mod java;
 mod node;
@@ -33,6 +34,8 @@ const SAMPLES: &[&str] = &[
     "fixtures",
     "__fixtures__",
     "playground",
+    "sample",
+    "samples",
     "template",
     "templates",
     "testdata",
@@ -232,6 +235,7 @@ const DETECTORS: &[Detector] = &[
     python::detect,
     go::detect,
     java::detect,
+    dotnet::detect,
     tasks::detect_make,
     tasks::detect_just,
 ];
@@ -493,6 +497,9 @@ fn language(extension: &str) -> Option<&'static str> {
         "rb" => "Ruby",
         "php" => "PHP",
         "cs" => "C#",
+        "fs" => "F#",
+        "vb" => "Visual Basic",
+        "cshtml" | "razor" => "Razor",
         "c" | "h" => "C",
         "cc" | "cpp" | "cxx" | "hpp" => "C++",
         "swift" => "Swift",
