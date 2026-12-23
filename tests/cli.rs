@@ -141,6 +141,106 @@ fn reads_python_tools_from_dependencies() {
 }
 
 #[test]
+fn reads_laravel_projects() {
+    let text = agents(&[
+        (
+            "composer.json",
+            r#"{"name":"laravel/laravel","require":{"php":"^8.2","laravel/framework":"^12.0"},"require-dev":{"laravel/pint":"^1"}}"#,
+        ),
+        ("artisan", ""),
+        ("vendor/x/composer.json", "{}"),
+    ]);
+    assert!(text.contains("- Frameworks: Laravel 12\n"));
+    assert!(text.contains(
+        "### PHP\n\n- Install: `composer install`\n- Run in development: `php artisan serve`\n- Test: `php artisan test`\n- Format: `vendor/bin/pint`\n"
+    ));
+    assert!(!text.contains("Name:"));
+}
+
+#[test]
+fn old_laravel_projects_use_phpunit() {
+    let text = agents(&[
+        (
+            "composer.json",
+            r#"{"require":{"laravel/framework":"5.1.*"},"require-dev":{"phpunit/phpunit":"~4.0"}}"#,
+        ),
+        (".env.example", ""),
+        ("artisan", ""),
+    ]);
+    assert!(text.contains("- Test: `vendor/bin/phpunit`\n"));
+    assert!(text.contains("- Set up once: `test -f .env ||"));
+    assert!(!text.contains("artisan test"));
+}
+
+#[test]
+fn composer_scripts_win_over_defaults() {
+    let text = agents(&[(
+        "composer.json",
+        r#"{"require-dev":{"phpunit/phpunit":"^11"},"scripts":{"test":"phpunit","post-install-cmd":"x"}}"#,
+    )]);
+    assert!(text.contains("- Test: `composer run test`\n"));
+    assert!(!text.contains("vendor/bin") && !text.contains("post-install"));
+}
+
+#[test]
+fn next_scripts_tell_development_from_production() {
+    let text = agents(&[(
+        "package.json",
+        r#"{"scripts":{"dev":"next dev","start":"next start"},"dependencies":{"next":"14.1.4"}}"#,
+    )]);
+    assert!(text.contains("- Frameworks: Next.js 14.1\n"));
+    assert!(text.contains(
+        "- Run in development: `npm run dev`\n- Run the production build: `npm run start`\n"
+    ));
+}
+
+#[test]
+fn finds_how_to_run_python_scripts() {
+    let main = "if __name__ == \"__main__\":\n    main()\n";
+    for (requirements, files, expected) in [
+        (
+            "requests",
+            vec![("bot.py", main), ("util.py", "")],
+            Some("- Run: `python bot.py`"),
+        ),
+        ("requests", vec![("a.py", main), ("b.py", main)], None),
+        ("requests", vec![("util.py", "x = 1")], None),
+        (
+            "streamlit",
+            vec![("app.py", "import streamlit as st")],
+            Some("- Run in development: `streamlit run app.py`"),
+        ),
+        (
+            "Flask==3.0",
+            vec![("web.py", "app = Flask(__name__)")],
+            Some("- Run in development: `flask --app web run --debug`"),
+        ),
+        (
+            "fastapi\nuvicorn",
+            vec![("main.py", "app = FastAPI()")],
+            Some("- Run in development: `uvicorn main:app --reload`"),
+        ),
+    ] {
+        let mut files = files;
+        files.push(("requirements.txt", requirements));
+        let text = agents(&files);
+        match expected {
+            Some(line) => assert!(text.contains(line), "missing {line} in {text}"),
+            None => assert!(!text.contains("- Run"), "{text}"),
+        }
+    }
+}
+
+#[test]
+fn finds_python_tests_without_configuration() {
+    let text = agents(&[
+        ("requirements.txt", ""),
+        ("tests/test_a.py", "import unittest\n"),
+    ]);
+    assert!(text.contains("- Test: `python -m unittest discover -s tests`\n"));
+}
+
+#[test]
 fn uv_workspace_members_run_through_uv() {
     let member = "[project]\nname = \"api\"\ndependencies = [\"pytest\"]\n[build-system]\n";
     let text = agents(&[

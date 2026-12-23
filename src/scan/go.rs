@@ -28,6 +28,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         kind: "Go",
         name: directive("module "),
         runtime: directive("go ").map(|version| format!("Go {version}")),
+        frameworks: Vec::new(),
         commands,
     }))
 }

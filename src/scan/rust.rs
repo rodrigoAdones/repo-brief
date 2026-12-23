@@ -49,6 +49,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         runtime: toolchain(repo, dir)
             .or_else(|| text("rust-version"))
             .map(|version| format!("Rust {version}")),
+        frameworks: Vec::new(),
         commands,
     }))
 }

@@ -3,7 +3,15 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result};
 use toml::{Table, Value};
 
-use super::{Command, Found, Purpose, Repo, ancestors, join};
+use super::{Command, Found, Purpose, Repo, ancestors, is_task_name, join, readable};
+
+const FRAMEWORKS: &[(&str, &str)] = &[
+    ("django", "Django"),
+    ("flask", "Flask"),
+    ("fastapi", "FastAPI"),
+    ("streamlit", "Streamlit"),
+    ("gradio", "Gradio"),
+];
 
 /// Lock file, install command and the prefix that runs a tool inside the environment.
 const MANAGERS: &[(&str, &str, &str)] = &[
@@ -57,9 +65,12 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         commands.push(Command::new(purpose, format!("{runner}{run}")));
     };
     if repo.has(dir, "manage.py") {
-        add(Purpose::Run, "python manage.py runserver");
+        add(Purpose::Develop, "python manage.py runserver");
+    } else if let Some((purpose, run)) = entry_point(repo, dir, &dependencies) {
+        add(purpose, &run);
     }
-    if uses("pytest") || repo.has(dir, "pytest.ini") {
+    let tests = tests(repo, dir);
+    if uses("pytest") || repo.has(dir, "pytest.ini") || tests == Some("pytest") {
         add(Purpose::Test, "pytest");
     } else if repo.has(dir, "manage.py") {
         add(Purpose::Test, "python manage.py test");
@@ -67,6 +78,8 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         add(Purpose::Test, "tox");
     } else if repo.has(dir, "noxfile.py") {
         add(Purpose::Test, "nox");
+    } else if let Some(run) = tests {
+        add(Purpose::Test, run);
     }
     if uses("ruff") || repo.first(dir, &["ruff.toml", ".ruff.toml"]).is_some() {
         add(Purpose::Lint, "ruff check .");
@@ -95,9 +108,112 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     Ok(Some(Found {
         kind: "Python",
         name: project("name").or_else(|| Some(tool("poetry")?.get("name")?.as_str()?.to_owned())),
-        runtime: runtime.map(|version| format!("Python {}", super::node::readable(&version))),
+        runtime: runtime.map(|version| format!("Python {}", readable(&version))),
+        frameworks: FRAMEWORKS
+            .iter()
+            .filter(|(package, _)| dependencies.contains(*package))
+            .map(|(_, name)| (*name, None))
+            .collect(),
         commands,
     }))
+}
+
+/// How to run a project that is a few scripts, when there is one clear script to start from.
+fn entry_point(
+    repo: &Repo,
+    dir: &str,
+    dependencies: &BTreeSet<String>,
+) -> Option<(Purpose, String)> {
+    let scripts: Vec<_> = modules(repo, dir)
+        .filter(|name| {
+            is_task_name(name)
+                && !name.starts_with("test_")
+                && !matches!(*name, "setup.py" | "conftest.py" | "noxfile.py")
+        })
+        .filter_map(|name| Some((name, repo.read(dir, name)?)))
+        .collect();
+    let pick = |matches: &dyn Fn(&str) -> bool| {
+        let found: Vec<_> = scripts
+            .iter()
+            .filter(|(_, text)| matches(text))
+            .map(|(name, _)| *name)
+            .collect();
+        match found.as_slice() {
+            [only] => Some(*only),
+            _ => [
+                "main.py",
+                "app.py",
+                "streamlit_app.py",
+                "run.py",
+                "server.py",
+            ]
+            .into_iter()
+            .find(|name| found.contains(name)),
+        }
+    };
+    let is_main = |text: &str| {
+        text.lines()
+            .any(|line| line.starts_with("if __name__ ==") && line.contains("__main__"))
+    };
+
+    if dependencies.contains("streamlit") {
+        let is_app = |text: &str| text.contains("import streamlit");
+        let script = pick(&|text| is_app(text) && is_main(text)).or_else(|| pick(&is_app))?;
+        return Some((Purpose::Develop, format!("streamlit run {script}")));
+    }
+    if let Some(script) = pick(&is_main) {
+        return Some((Purpose::Run, format!("python {script}")));
+    }
+    if dependencies.contains("flask")
+        && let Some(script) = pick(&|text| text.contains("= Flask("))
+    {
+        let module = script.trim_end_matches(".py");
+        return Some((
+            Purpose::Develop,
+            format!("flask --app {module} run --debug"),
+        ));
+    }
+    if dependencies.contains("uvicorn")
+        && let Some(script) = pick(&|text| text.lines().any(|l| l.starts_with("app = FastAPI(")))
+    {
+        let module = script.trim_end_matches(".py");
+        return Some((Purpose::Develop, format!("uvicorn {module}:app --reload")));
+    }
+    None
+}
+
+/// The runner that the test files themselves import.
+fn tests(repo: &Repo, dir: &str) -> Option<&'static str> {
+    let import = |dir: &str, module: &str| {
+        modules(repo, dir)
+            .filter(|name| name.starts_with("test_"))
+            .filter_map(|name| repo.read(dir, name))
+            .any(|text| {
+                text.lines().any(|line| {
+                    let mut words = line.split_whitespace();
+                    matches!(words.next(), Some("import" | "from")) && words.next() == Some(module)
+                })
+            })
+    };
+    let folder = join(dir, "tests");
+    if import(dir, "pytest") || import(&folder, "pytest") {
+        Some("pytest")
+    } else if import(&folder, "unittest") {
+        Some("python -m unittest discover -s tests")
+    } else if import(dir, "unittest") {
+        Some("python -m unittest")
+    } else {
+        None
+    }
+}
+
+/// Names of the Python files directly in `dir`.
+fn modules<'a>(repo: &'a Repo, dir: &str) -> impl Iterator<Item = &'a str> {
+    let prefix = join(dir, "");
+    repo.files.iter().filter_map(move |file| {
+        let name = file.strip_prefix(&prefix)?;
+        (name.ends_with(".py") && !name.contains('/')).then_some(name)
+    })
 }
 
 /// Names of every declared dependency, development ones included.
