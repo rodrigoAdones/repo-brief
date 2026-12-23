@@ -1,10 +1,19 @@
+//! Scan a repository and describe it for coding agents.
+//!
+//! The pipeline is `scan` (files to facts), `render` (facts to Markdown) and
+//! `output` (Markdown to disk without losing hand-written text).
+
+mod output;
+mod render;
+mod scan;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use repo_brief::output::{self, Change};
-use repo_brief::{render, scan};
+
+use output::Change;
 
 /// Scan a repository and write its AGENTS.md. Works offline and uses no AI.
 #[derive(Parser)]
