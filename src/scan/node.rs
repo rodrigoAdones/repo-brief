@@ -76,6 +76,20 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
             .iter()
             .find_map(|section| package.get(section)?.get(name)?.as_str())
     };
+    let gulp = constraint("gulp").filter(|_| {
+        repo.first(dir, &["gulpfile.js", "gulpfile.babel.js", "gulpfile.ts"])
+            .is_some()
+    });
+    if gulp.is_some() && !commands.iter().any(|c| c.purpose == Purpose::Build) {
+        commands.push(Command::new(Purpose::Build, "npx gulp"));
+    }
+    // gulp 3 crashes on start with Node.js 12 and later.
+    let gulp_limit = || {
+        gulp?
+            .trim_start_matches(['^', '~'])
+            .starts_with("3.")
+            .then(|| "<12 (gulp 3 fails on later versions)".to_owned())
+    };
     let engine = || Some(package.get("engines")?.get("node")?.as_str()?.to_owned());
     let nvmrc = || Some(repo.read(dir, ".nvmrc")?.trim().to_owned());
     Ok(Some(Found {
@@ -86,6 +100,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
             .map(str::to_owned),
         runtime: nvmrc()
             .or_else(engine)
+            .or_else(gulp_limit)
             .map(|version| format!("Node.js {}", readable(&version))),
         frameworks: FRAMEWORKS
             .iter()

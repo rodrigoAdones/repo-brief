@@ -568,8 +568,14 @@ fn docs(repo: &Repo) -> Vec<(String, &'static str)> {
         (".env.example", "environment variables the project expects"),
     ]
     .into_iter()
-    .filter(|(name, _)| repo.has("", name))
-    .map(|(name, about)| (name.to_owned(), about))
+    .filter_map(|(name, about)| {
+        // Older projects write `readme.md`.
+        let file = repo
+            .files
+            .iter()
+            .find(|file| file.eq_ignore_ascii_case(name))?;
+        Some((file.clone(), about))
+    })
     .collect();
     if repo
         .files

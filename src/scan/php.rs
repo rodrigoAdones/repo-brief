@@ -92,13 +92,31 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
             .and_then(Value::as_str)
             .filter(|name| *name != "laravel/laravel")
             .map(str::to_owned),
-        runtime: constraint("php").map(|version| format!("PHP {}", readable(version))),
+        runtime: runtime(repo, dir, &composer),
         frameworks: FRAMEWORKS
             .iter()
             .filter_map(|(package, name)| Some(framework(name, constraint(package)?)))
             .collect(),
         commands,
     }))
+}
+
+/// The PHP version from composer.json or, failing that, the minimum of the locked framework.
+fn runtime(repo: &Repo, dir: &str, composer: &Value) -> Option<String> {
+    for path in ["/require/php", "/config/platform/php"] {
+        if let Some(version) = composer.pointer(path).and_then(Value::as_str) {
+            return Some(format!("PHP {}", readable(version)));
+        }
+    }
+    let lock: Value = serde_json::from_str(&repo.read(dir, "composer.lock")?).ok()?;
+    let packages = lock.get("packages")?.as_array()?;
+    FRAMEWORKS.iter().find_map(|(package, name)| {
+        let locked = packages
+            .iter()
+            .find(|locked| locked.get("name").and_then(Value::as_str) == Some(package))?;
+        let version = readable(locked.pointer("/require/php")?.as_str()?);
+        Some(format!("PHP {version} (minimum for {name})"))
+    })
 }
 
 fn first_number(constraint: &str) -> Option<u32> {
