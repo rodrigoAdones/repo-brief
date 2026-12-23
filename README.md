@@ -48,7 +48,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
 
-The scope of the first version is in [docs/alcance-v1.md](docs/alcance-v1.md) (in Spanish).
+The scope of the first version is in [docs/v1-scope.md](docs/v1-scope.md).
 
 ## License
 
