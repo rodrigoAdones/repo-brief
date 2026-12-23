@@ -6,9 +6,9 @@ repo-brief scans a repository and writes its `AGENTS.md`. With `--claude` it als
 
 It only reads files: no AI, no network, and it never runs anything from the repository.
 
-- **Commands** to install, build, run, test, lint and format, for Rust, Node.js, Python, Go, Java and Kotlin, plus those in `Makefile` and `justfile`.
+- **Commands** to install, build, run, test, lint and format, for Rust, Node.js, Python, PHP, Go, Java and Kotlin, plus those in `Makefile` and `justfile`.
 - **Monorepos**: it looks for projects up to three directories deep and lists up to 12.
-- **Context**: languages, versions, top-level directories, CI and documents.
+- **Context**: languages, frameworks, versions, top-level directories, CI and documents.
 
 A command is listed only when there is evidence that the project uses it. For example, clippy appears if CI runs it or it has a config file. Deploy and publish scripts are left out, and so are the ones that keep waiting, such as `test:watch`.
 
@@ -41,6 +41,7 @@ Since version 2.1.277, [Claude Code reads `AGENTS.md`](https://code.claude.com/d
 
 ## Known limits
 
-- Other languages, such as Ruby, PHP or C#, are recognized but their commands are not.
+- Other languages, such as Ruby or C#, are recognized but their commands are not.
 - If a project has both Gradle and Maven, only Gradle is reported.
-- The purpose of a script is guessed from its name, not from what it does.
+- The purpose of a script is guessed from its name, except `next start`, which runs the production build.
+- A Python project with several scripts and no clear main one gets no run command.

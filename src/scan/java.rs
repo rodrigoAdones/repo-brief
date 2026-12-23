@@ -50,6 +50,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         kind,
         name: None,
         runtime: None,
+        frameworks: Vec::new(),
         commands,
     }))
 }

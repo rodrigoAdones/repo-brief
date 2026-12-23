@@ -33,12 +33,13 @@ Claude Code 2.1.277 and later reads `AGENTS.md` when there is no `CLAUDE.md`, so
 | --- | --- |
 | Rust | `Cargo.toml`, workspaces, clippy and rustfmt when CI or a config file uses them |
 | Node.js | `package.json` scripts, with npm, pnpm, yarn or bun |
-| Python | `pyproject.toml`, `requirements.txt`, uv, Poetry, PDM, pytest, ruff, flake8, black, mypy, pyright |
+| Python | `pyproject.toml`, `requirements.txt`, uv, Poetry, PDM, pytest, ruff, flake8, black, mypy, pyright, and the main script of small projects |
+| PHP | `composer.json` scripts, Laravel, Symfony, PHPUnit, Pest, Pint, PHP CS Fixer, PHP_CodeSniffer, PHPStan |
 | Go | `go.mod`, golangci-lint |
 | Java and Kotlin | Gradle or Maven, with their wrappers |
 | Any | `Makefile` and `justfile` targets |
 
-It also lists languages, versions, top-level directories, CI files and the main documents. Files in `.gitignore` are skipped.
+It also lists languages, frameworks such as Next.js, Laravel or Django, versions, top-level directories, CI files and the main documents. Files in `.gitignore` are skipped.
 
 ## Development
 

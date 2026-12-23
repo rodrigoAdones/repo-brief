@@ -1,7 +1,24 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use super::{Command, Found, Purpose, Repo, ancestors, is_task_name, join};
+use super::{Command, Found, Purpose, Repo, ancestors, framework, is_task_name, join, readable};
+
+const FRAMEWORKS: &[(&str, &str)] = &[
+    ("next", "Next.js"),
+    ("nuxt", "Nuxt"),
+    ("@angular/core", "Angular"),
+    ("@sveltejs/kit", "SvelteKit"),
+    ("astro", "Astro"),
+    ("expo", "Expo"),
+    ("react-native", "React Native"),
+    ("react", "React"),
+    ("vue", "Vue"),
+    ("svelte", "Svelte"),
+    ("@nestjs/core", "NestJS"),
+    ("express", "Express"),
+    ("fastify", "Fastify"),
+    ("electron", "Electron"),
+];
 
 const LOCKFILES: &[(&str, &str)] = &[
     ("pnpm-lock.yaml", "pnpm"),
@@ -30,8 +47,15 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         .into_iter()
         .flatten()
         .filter(|(name, body)| is_task_name(name) && !is_placeholder(body))
-        .filter_map(|(name, _)| {
-            let purpose = Purpose::from_task(name)?;
+        .filter_map(|(name, body)| {
+            let serves_build = body
+                .as_str()
+                .is_some_and(|body| body.starts_with("next start"));
+            let purpose = if serves_build {
+                Purpose::RunBuild
+            } else {
+                Purpose::from_task(name)?
+            };
             Some(Command::new(purpose, format!("{manager} run {name}")))
         })
         .collect();
@@ -47,6 +71,11 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         commands.push(Command::new(Purpose::Install, install));
     }
 
+    let constraint = |name: &str| {
+        ["dependencies", "devDependencies"]
+            .iter()
+            .find_map(|section| package.get(section)?.get(name)?.as_str())
+    };
     let engine = || Some(package.get("engines")?.get("node")?.as_str()?.to_owned());
     let nvmrc = || Some(repo.read(dir, ".nvmrc")?.trim().to_owned());
     Ok(Some(Found {
@@ -58,6 +87,10 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         runtime: nvmrc()
             .or_else(engine)
             .map(|version| format!("Node.js {}", readable(&version))),
+        frameworks: FRAMEWORKS
+            .iter()
+            .filter_map(|(dependency, name)| Some(framework(name, constraint(dependency)?)))
+            .collect(),
         commands,
     }))
 }
@@ -83,14 +116,4 @@ fn manager(repo: &Repo, dir: &str) -> Option<&'static str> {
 fn is_placeholder(body: &Value) -> bool {
     body.as_str()
         .is_none_or(|body| body.contains("no test specified"))
-}
-
-/// Ranges such as `>=20 <23` use characters that are not quoted in Markdown.
-pub fn readable(range: &str) -> String {
-    range
-        .replace(',', ", ")
-        .replace(">=", "≥")
-        .replace("<=", "≤")
-        .replace('<', "below ")
-        .replace('>', "above ")
 }

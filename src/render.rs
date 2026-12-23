@@ -35,6 +35,9 @@ fn project(brief: &Brief, out: &mut String) {
     if !brief.languages.is_empty() {
         lines.push(format!("- Languages: {}", brief.languages.join(", ")));
     }
+    if !brief.frameworks.is_empty() {
+        lines.push(format!("- Frameworks: {}", brief.frameworks.join(", ")));
+    }
     if !brief.runtimes.is_empty() {
         lines.push(format!("- Versions: {}", brief.runtimes.join(", ")));
     }
@@ -92,8 +95,13 @@ fn commands(brief: &Brief, out: &mut String) {
     if !checks.is_empty() {
         let _ = write!(
             out,
-            "\nBefore finishing a change, run the {} commands for the part you touched.\n",
-            join_and(&checks)
+            "\nBefore finishing a change, run the {} {} for the part you touched.\n",
+            join_and(&checks),
+            if checks.len() == 1 {
+                "command"
+            } else {
+                "commands"
+            }
         );
     }
 }

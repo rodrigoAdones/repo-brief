@@ -3,6 +3,7 @@
 mod go;
 mod java;
 mod node;
+mod php;
 mod python;
 mod rust;
 mod tasks;
@@ -47,6 +48,7 @@ pub struct Brief {
     pub name: Option<String>,
     pub languages: Vec<String>,
     pub runtimes: Vec<String>,
+    pub frameworks: Vec<String>,
     pub directories: Vec<String>,
     pub projects: Vec<Project>,
     pub omitted_projects: usize,
@@ -67,11 +69,12 @@ impl Brief {
     /// What an agent would need and the scan could not find.
     pub fn missing(&self) -> Vec<&'static str> {
         let mut missing = Vec::new();
-        for (purpose, name) in [
-            (Purpose::Build, "build command"),
-            (Purpose::Test, "test command"),
-            (Purpose::Lint, "linter"),
-        ] {
+        // PHP, Python or plain JavaScript often have nothing to build.
+        let compiled = self.languages.iter().any(|name| name == "TypeScript");
+        if compiled && !self.has(Purpose::Build) {
+            missing.push("build command");
+        }
+        for (purpose, name) in [(Purpose::Test, "test command"), (Purpose::Lint, "linter")] {
             if !self.has(purpose) {
                 missing.push(name);
             }
@@ -110,8 +113,11 @@ impl Command {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Purpose {
     Install,
+    Setup,
     Build,
+    Develop,
     Run,
+    RunBuild,
     Test,
     Lint,
     Format,
@@ -122,8 +128,11 @@ impl Purpose {
     pub fn label(self) -> &'static str {
         match self {
             Purpose::Install => "Install",
+            Purpose::Setup => "Set up once",
             Purpose::Build => "Build",
+            Purpose::Develop => "Run in development",
             Purpose::Run => "Run",
+            Purpose::RunBuild => "Run the production build",
             Purpose::Test => "Test",
             Purpose::Lint => "Lint",
             Purpose::Format => "Format",
@@ -144,13 +153,14 @@ impl Purpose {
             return Some(Purpose::Typecheck);
         }
         match parts.next()? {
-            "setup" | "bootstrap" => Some(Purpose::Install),
-            "build" | "compile" => Some(Purpose::Build),
-            "dev" | "start" | "serve" | "run" => Some(Purpose::Run),
+            "setup" | "bootstrap" => Some(Purpose::Setup),
+            "build" | "compile" | "prod" | "production" => Some(Purpose::Build),
+            "dev" | "develop" | "development" | "serve" => Some(Purpose::Develop),
+            "start" | "run" => Some(Purpose::Run),
             "test" | "tests" => Some(Purpose::Test),
             "lint" | "check" => Some(Purpose::Lint),
             "format" | "fmt" => Some(Purpose::Format),
-            "typecheck" | "tsc" => Some(Purpose::Typecheck),
+            "typecheck" | "tsc" | "phpstan" | "stan" => Some(Purpose::Typecheck),
             _ => None,
         }
     }
@@ -202,10 +212,14 @@ impl Repo<'_> {
     }
 }
 
+/// Name and, when the constraint is clear about it, version.
+type Framework = (&'static str, Option<String>);
+
 struct Found {
     kind: &'static str,
     name: Option<String>,
     runtime: Option<String>,
+    frameworks: Vec<Framework>,
     commands: Vec<Command>,
 }
 
@@ -214,6 +228,7 @@ type Detector = fn(&Repo, &str) -> Result<Option<Found>>;
 const DETECTORS: &[Detector] = &[
     rust::detect,
     node::detect,
+    php::detect,
     python::detect,
     go::detect,
     java::detect,
@@ -237,6 +252,7 @@ pub fn scan(root: &Path) -> Result<Brief> {
     brief.directories = top_directories(&repo.files);
     brief.docs = docs(&repo);
 
+    let mut frameworks: Vec<Framework> = Vec::new();
     let mut runtimes: BTreeMap<&str, String> = BTreeMap::new();
     for dir in project_dirs(&repo.files) {
         for detect in DETECTORS {
@@ -254,6 +270,12 @@ pub fn scan(root: &Path) -> Result<Brief> {
             // The root comes first, so its version wins over the ones in subdirectories.
             if let Some(runtime) = found.runtime.filter(|runtime| is_safe(runtime)) {
                 runtimes.entry(found.kind).or_insert(runtime);
+            }
+
+            for framework in found.frameworks {
+                if !frameworks.iter().any(|(name, _)| *name == framework.0) {
+                    frameworks.push(framework);
+                }
             }
 
             let mut commands = found.commands;
@@ -275,6 +297,13 @@ pub fn scan(root: &Path) -> Result<Brief> {
         }
     }
     brief.runtimes = runtimes.into_values().collect();
+    brief.frameworks = frameworks
+        .into_iter()
+        .map(|(name, version)| match version {
+            Some(version) => format!("{name} {version}"),
+            None => name.to_owned(),
+        })
+        .collect();
     Ok(brief)
 }
 
@@ -339,6 +368,36 @@ fn is_task_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || ":-_.".contains(c))
+}
+
+/// Builds a framework from a constraint: `^18.2` is 18, `14.1.4` is 14.1 and `>=3` is unknown.
+fn framework(name: &'static str, constraint: &str) -> Framework {
+    let caret = constraint.starts_with('^');
+    let version = constraint.trim_start_matches(['^', '~', '=', 'v', ' ']);
+    let numbers: Vec<_> = version
+        .split('.')
+        .take_while(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    let clear = version
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || ".*-".contains(c));
+    let length = if caret && numbers.first() != Some(&"0") {
+        1
+    } else {
+        2
+    };
+    let version = numbers[..numbers.len().min(length)].join(".");
+    (name, (clear && !version.is_empty()).then_some(version))
+}
+
+/// Ranges such as `>=20 <23` use characters that are not quoted in Markdown.
+fn readable(range: &str) -> String {
+    range
+        .replace(',', ", ")
+        .replace(">=", "≥")
+        .replace("<=", "≤")
+        .replace('<', "below ")
+        .replace('>', "above ")
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -534,6 +593,18 @@ mod tests {
         assert_eq!(Purpose::from_task("test:ui"), None);
         assert_eq!(Purpose::from_task("deploy"), None);
         assert_eq!(Purpose::from_task("prebuild"), None);
+    }
+
+    #[test]
+    fn reads_framework_versions() {
+        let version = |constraint| framework("x", constraint).1;
+        assert_eq!(version("^18.2.0").as_deref(), Some("18"));
+        assert_eq!(version("14.1.4").as_deref(), Some("14.1"));
+        assert_eq!(version("5.1.*").as_deref(), Some("5.1"));
+        assert_eq!(version("^0.4.1").as_deref(), Some("0.4"));
+        for unclear in [">=3", "^6 || ^7", "latest", "workspace:*", ""] {
+            assert_eq!(version(unclear), None, "{unclear}");
+        }
     }
 
     #[test]

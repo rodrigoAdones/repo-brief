@@ -34,6 +34,7 @@ fn detect(
         kind,
         name: None,
         runtime: None,
+        frameworks: Vec::new(),
         commands,
     })
 }
