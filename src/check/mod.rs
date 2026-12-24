@@ -1,0 +1,179 @@
+//! Compares the repository with its AGENTS.md. Writes nothing.
+//!
+//! An error makes CI fail, so it needs clear evidence. Anything that can be a matter of
+//! opinion, or a wrong guess, is a suggestion.
+
+mod gaps;
+mod references;
+
+use std::fmt::Write;
+use std::ops::Range;
+
+use anyhow::Result;
+
+use crate::output::{self, AGENTS, CLAUDE};
+use crate::render;
+use crate::scan::{Brief, Repo};
+
+/// Changed lines shown for an outdated block.
+const MAX_CHANGES: usize = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Error,
+    Suggestion,
+}
+
+#[derive(Debug)]
+pub struct Finding {
+    level: Level,
+    /// File and line, or only the file.
+    place: Option<(&'static str, Option<usize>)>,
+    message: String,
+    details: Vec<String>,
+}
+
+impl Finding {
+    fn new(level: Level, message: impl Into<String>) -> Self {
+        Self {
+            level,
+            place: None,
+            message: message.into(),
+            details: Vec::new(),
+        }
+    }
+
+    fn at(mut self, file: &'static str, line: Option<usize>) -> Self {
+        self.place = Some((file, line));
+        self
+    }
+}
+
+pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
+    let mut findings = Vec::new();
+    match output::read_agents(repo.root)? {
+        None => findings.push(
+            Finding::new(
+                Level::Error,
+                "the file does not exist; run `repo-brief` to create it",
+            )
+            .at(AGENTS, None),
+        ),
+        Some(agents) => {
+            let hand_written = match agents.block {
+                Some(block) => {
+                    findings.extend(outdated(&agents.text[block.clone()], &render::block(brief)));
+                    without(&agents.text, block)
+                }
+                None => {
+                    findings.push(
+                        Finding::new(
+                            Level::Suggestion,
+                            "there is no generated block; run `repo-brief --append` to add it",
+                        )
+                        .at(AGENTS, None),
+                    );
+                    agents.text
+                }
+            };
+            findings.extend(references::check(repo, AGENTS, &hand_written));
+        }
+    }
+    if let Some(text) = output::read_claude(repo.root)? {
+        findings.extend(references::check(repo, CLAUDE, &text));
+    }
+    if output::claude_hides_agents(repo.root) {
+        findings.push(
+            Finding::new(
+                Level::Suggestion,
+                "it does not import AGENTS.md, so Claude Code does not read AGENTS.md by default; \
+                 run `repo-brief --claude` to add the import",
+            )
+            .at(CLAUDE, None),
+        );
+    }
+    findings.extend(gaps::check(repo, brief));
+    findings.sort_by_key(|finding| finding.level);
+    Ok(findings)
+}
+
+pub fn has_errors(findings: &[Finding]) -> bool {
+    findings.iter().any(|finding| finding.level == Level::Error)
+}
+
+pub fn report(findings: &[Finding]) -> String {
+    let mut out = String::new();
+    for finding in findings {
+        match finding.place {
+            Some((file, Some(line))) => {
+                let _ = write!(out, "{file}:{line}: ");
+            }
+            Some((file, None)) => {
+                let _ = write!(out, "{file}: ");
+            }
+            None => {}
+        }
+        let level = match finding.level {
+            Level::Error => "error",
+            Level::Suggestion => "suggestion",
+        };
+        let _ = writeln!(out, "{level}: {}", finding.message);
+        for detail in &finding.details {
+            let _ = writeln!(out, "    {detail}");
+        }
+    }
+    let count = |level, name: &str| {
+        let count = findings.iter().filter(|f| f.level == level).count();
+        format!("{count} {name}{}", if count == 1 { "" } else { "s" })
+    };
+    let _ = writeln!(
+        out,
+        "{}, {}",
+        count(Level::Error, "error"),
+        count(Level::Suggestion, "suggestion")
+    );
+    out
+}
+
+/// Compares lines, so a checkout with Windows line endings is not a difference.
+fn outdated(current: &str, block: &str) -> Option<Finding> {
+    let expected = format!("{}\n{block}{}", output::START, output::END);
+    if current.lines().eq(expected.lines()) {
+        return None;
+    }
+    let only_in = |text: &str, other: &str, sign: char| {
+        text.lines()
+            .filter(|line| !other.lines().any(|known| known == *line))
+            // The text comes from the repository and ends up in a terminal.
+            .map(|line| {
+                let line: String = line.chars().filter(|c| !c.is_control()).collect();
+                format!("{sign} {line}")
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut details = only_in(current, &expected, '-');
+    details.extend(only_in(&expected, current, '+'));
+    if details.len() > MAX_CHANGES {
+        let more = details.len() - MAX_CHANGES;
+        details.truncate(MAX_CHANGES);
+        details.push(format!("and {more} more changed lines"));
+    }
+    let mut finding = Finding::new(
+        Level::Error,
+        "the generated block is out of date; run `repo-brief` to update it",
+    )
+    .at(AGENTS, None);
+    finding.details = details;
+    Some(finding)
+}
+
+/// Blanks a part of the text and keeps the line numbers of the rest.
+fn without(text: &str, range: Range<usize>) -> String {
+    let lines = text[range.clone()].matches('\n').count();
+    format!(
+        "{}{}{}",
+        &text[..range.start],
+        "\n".repeat(lines),
+        &text[range.end..]
+    )
+}

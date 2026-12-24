@@ -4,6 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `repo-brief check` compares `AGENTS.md` with the repository without writing anything, and fails in CI when the generated block is out of date or the text around it, or `CLAUDE.md`, mentions paths or scripts that no longer exist. It also suggests what the repository lacks: tests, linter, CI, lockfile, language version or `.env.example`.
+
+### Changed
+
+- To scan a directory called `check` or `help`, write `repo-brief ./check`.
+
 ## [0.1.0] - 2026-12-23
 
 First version.

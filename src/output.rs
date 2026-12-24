@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::ErrorKind;
+use std::ops::Range;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -9,8 +10,8 @@ use anyhow::{Context, Result, bail};
 pub const START: &str = "<!-- repo-brief:start -->";
 pub const END: &str = "<!-- repo-brief:end -->";
 
-const AGENTS: &str = "AGENTS.md";
-const CLAUDE: &str = "CLAUDE.md";
+pub const AGENTS: &str = "AGENTS.md";
+pub const CLAUDE: &str = "CLAUDE.md";
 const IMPORT: &str = "@AGENTS.md";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +83,32 @@ pub fn plan_agents(root: &Path, block: &str, append: bool) -> Result<PlannedFile
     Ok(PlannedFile::new(AGENTS, Some(&before), content))
 }
 
+/// AGENTS.md as it is now, for the checks.
+pub struct Agents {
+    pub text: String,
+    /// Byte range of the generated block, markers included.
+    pub block: Option<Range<usize>>,
+}
+
+pub fn read_agents(root: &Path) -> Result<Option<Agents>> {
+    let path = root.join(AGENTS);
+    refuse_symlink(&path)?;
+    let Some(text) = read_optional(&path)? else {
+        return Ok(None);
+    };
+    let block = find_block(&text)?.map(|(start, end)| start..end);
+    Ok(Some(Agents { text, block }))
+}
+
+/// CLAUDE.md, unless it is a link: then its text belongs to another file.
+pub fn read_claude(root: &Path) -> Result<Option<String>> {
+    let path = root.join(CLAUDE);
+    if path.is_symlink() {
+        return Ok(None);
+    }
+    read_optional(&path)
+}
+
 /// Plans a CLAUDE.md that imports AGENTS.md, so there is one source of truth.
 pub fn plan_claude(root: &Path) -> Result<PlannedFile> {
     let path = root.join(CLAUDE);
@@ -129,7 +156,7 @@ fn links_to_agents(root: &Path) -> bool {
 fn refuse_symlink(path: &Path) -> Result<()> {
     if path.is_symlink() {
         bail!(
-            "{} is a symbolic link; repo-brief does not write through links",
+            "{} is a symbolic link; repo-brief only works with a regular file",
             path.display()
         );
     }

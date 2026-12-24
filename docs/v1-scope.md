@@ -1,6 +1,6 @@
 # Scope of v1
 
-repo-brief scans a repository and writes its `AGENTS.md`. With `--claude` it also sets up `CLAUDE.md`. Nothing else.
+repo-brief scans a repository and writes its `AGENTS.md`. With `--claude` it also sets up `CLAUDE.md`. Since 0.2.0, `repo-brief check` tells whether those files still match the repository. Nothing else.
 
 ## What it scans
 
@@ -30,10 +30,26 @@ The result has no dates or local paths, so the same repository always gives the 
 
 Since version 2.1.277, [Claude Code reads `AGENTS.md`](https://code.claude.com/docs/en/memory) when there is no `CLAUDE.md`. When there is one, it reads only that file by default. So the option matters most when a `CLAUDE.md` already exists: it adds the line at the top and keeps the rest. Without the option, repo-brief warns about the problem and leaves the file alone.
 
+## What `check` looks at
+
+It follows the same rules as the scan and never writes. An error makes CI fail, so it needs clear evidence; the rest are suggestions, which never fail.
+
+| | Error | Suggestion |
+| --- | --- | --- |
+| Generated block | `AGENTS.md` is missing, or the block differs from a new scan | `AGENTS.md` has no block |
+| Links and `@` imports of `CLAUDE.md` | The file does not exist | |
+| Paths in code format | It ends in `/` or a known extension, and its first directory exists | Any other text that looks like a path |
+| Scripts in code format or shell blocks | No manifest defines it, for npm, pnpm, Composer, Make and Just | The same for Yarn and Bun, which also run installed programs |
+| Tests, linter, CI, lockfile, language version, `.env.example` | | There is no sign of it |
+
+- A path passes if it exists relative to any directory, because text about a package often uses paths relative to it. Paths in `.gitignore`, usual output directories and names such as `your-page` are not checked.
+- `.env.example` is suggested only when the code reads a variable and `.gitignore` covers `.env`.
+- Exit codes: 0 without errors, 1 with errors, 2 when the check cannot run.
+
 ## Left for later
 
 - Readiness score, with a minimum that CI can enforce.
-- Warning in CI when the files are out of date.
+- Comparing the variables in the code with those in `.env.example`.
 - Cursor rules and formats for other agents.
 - Refining the text with the user's own AI.
 - GitHub app and a version for teams.
@@ -46,3 +62,7 @@ Since version 2.1.277, [Claude Code reads `AGENTS.md`](https://code.claude.com/d
 - If a project has both Gradle and Maven, only Gradle is reported.
 - The purpose of a script is guessed from its name, except `next start`, which runs the production build.
 - A Python project with several scripts and no clear main one gets no run command.
+- `check` does not report file names without a directory, such as `config.ts`, because they are often generic.
+- `check` does not look for scripts when a `Makefile` or `justfile` includes other files or has pattern rules.
+- Cargo, Go, Gradle and Maven always have a test command, so `check` does not notice when a project has no tests.
+- `check` reads only the `AGENTS.md` and `CLAUDE.md` of the root.
