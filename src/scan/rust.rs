@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use toml::Table;
 
-use super::{Command, Found, Purpose, Repo, ancestors, join};
+use super::{Command, Found, Purpose, Repo, ancestors, ci, join, version};
 
 pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     let Some(manifest) = manifest(repo, dir)? else {
@@ -29,6 +29,11 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
 
     let in_ci = |command| dir.is_empty().then(|| repo.ci_command(command)).flatten();
     if let Some(command) = in_ci("cargo clippy") {
+        let command = if ci::is_known(repo, &command) {
+            command
+        } else {
+            format!("cargo clippy{scope}")
+        };
         commands.push(Command::new(Purpose::Lint, command));
     } else if repo.first(dir, &["clippy.toml", ".clippy.toml"]).is_some() {
         commands.push(Command::new(Purpose::Lint, format!("cargo clippy{scope}")));
@@ -47,7 +52,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         kind: "Rust",
         name: text("name"),
         runtime: toolchain(repo, dir)
-            .or_else(|| text("rust-version"))
+            .or_else(|| version(&text("rust-version")?))
             .map(|version| format!("Rust {version}")),
         frameworks: Vec::new(),
         commands,
@@ -69,5 +74,5 @@ fn manifest_or_none(repo: &Repo, dir: &str) -> Option<Table> {
 
 fn toolchain(repo: &Repo, dir: &str) -> Option<String> {
     let file: Table = repo.read(dir, "rust-toolchain.toml")?.parse().ok()?;
-    Some(file.get("toolchain")?.get("channel")?.as_str()?.to_owned())
+    version(file.get("toolchain")?.get("channel")?.as_str()?)
 }

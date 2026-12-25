@@ -104,6 +104,7 @@ Claude Code 2.1.277 and later reads `AGENTS.md` when there is no `CLAUDE.md`, so
 | Java and Kotlin | Gradle or Maven, with their wrappers |
 | C#, F# and Visual Basic | Solutions and projects, `dotnet format`, CSharpier, and MSBuild for .NET Framework |
 | Any | `Makefile` and `justfile` targets |
+| CI | Tests, linters, formatters and type checkers that GitHub Actions, GitLab CI or CircleCI run and the files above do not declare. This is also how it finds the commands of Ruby, Swift, Elixir, Dart, Scala and Deno |
 
 It also lists languages, frameworks such as Next.js, Laravel or ASP.NET Core, versions, top-level directories, CI files and the main documents. Files in `.gitignore` are skipped.
 

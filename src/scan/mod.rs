@@ -1,5 +1,6 @@
 //! Reads a repository and collects facts. Never runs anything from it.
 
+mod ci;
 mod dotnet;
 mod go;
 mod java;
@@ -8,6 +9,7 @@ mod php;
 mod python;
 mod rust;
 mod tasks;
+mod yaml;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -250,9 +252,9 @@ pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
         ci_lines: Vec::new(),
     };
 
-    let ci = ci_files(&repo);
-    repo.ci_lines = ci_lines(&repo, &ci);
-    brief.ci = pull_request_checks(&repo, ci);
+    let ci = ci::files(&repo);
+    repo.ci_lines = ci::lines(&repo, &ci);
+    brief.ci = ci::pull_request_checks(&repo, ci);
     brief.languages = languages(&repo.files);
     brief.directories = top_directories(&repo.files);
     brief.docs = docs(&repo);
@@ -270,10 +272,10 @@ pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
                 }
             };
             if dir.is_empty() && brief.name.is_none() {
-                brief.name = found.name.filter(|name| is_safe(name));
+                brief.name = found.name.filter(|name| is_name(name));
             }
             // The root comes first, so its version wins over the ones in subdirectories.
-            if let Some(runtime) = found.runtime.filter(|runtime| is_safe(runtime)) {
+            if let Some(runtime) = found.runtime {
                 runtimes.entry(found.kind).or_insert(runtime);
             }
 
@@ -301,6 +303,7 @@ pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
             });
         }
     }
+    ci::fill_gaps(&repo, &mut brief);
     brief.runtimes = runtimes.into_values().collect();
     brief.frameworks = frameworks
         .into_iter()
@@ -395,14 +398,53 @@ fn framework(name: &'static str, constraint: &str) -> Framework {
     (name, (clear && !version.is_empty()).then_some(version))
 }
 
-/// Ranges such as `>=20 <23` use characters that are not quoted in Markdown.
-fn readable(range: &str) -> String {
-    range
-        .replace(',', ", ")
-        .replace(">=", "≥")
-        .replace("<=", "≤")
-        .replace('<', "below ")
-        .replace('>', "above ")
+/// Letters that versions use: pre-releases, channels and the names of Node.js releases.
+const VERSION_WORDS: &[&str] = &[
+    "a", "alpha", "argon", "b", "beta", "boron", "carbon", "current", "dev", "dubnium", "erbium",
+    "fermium", "gallium", "hydrogen", "iron", "jod", "krypton", "latest", "lts", "nightly", "node",
+    "post", "pre", "preview", "pypy", "rc", "stable", "v", "x",
+];
+
+/// A version or range that a file of the repository declares, ready for Markdown. It is text
+/// that anyone can write, so anything that is not clearly a version is left out.
+fn version(declared: &str) -> Option<String> {
+    let declared = declared.trim();
+    let known = declared
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|word| !word.is_empty())
+        .all(|word| VERSION_WORDS.contains(&word.to_ascii_lowercase().as_str()));
+    let valid = known
+        && !declared.is_empty()
+        && declared.len() <= 60
+        && declared
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " .,*-+/^~=!<>|".contains(c));
+    // Ranges such as `>=20 <23` use characters that are not quoted in Markdown.
+    valid.then(|| {
+        declared
+            .replace(',', ", ")
+            .replace(">=", "≥")
+            .replace("<=", "≤")
+            .replace('<', "below ")
+            .replace('>', "above ")
+    })
+}
+
+/// Whether the declared name of a project looks like one, and not like a sentence.
+fn is_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '@')
+        && name.len() <= 100
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "@/._-".contains(c))
+}
+
+/// Whether a path can be listed. Names can have spaces, but not enough words for a sentence.
+fn is_plain_path(path: &str) -> bool {
+    is_safe(path)
+        && path
+            .split('/')
+            .all(|part| part.chars().count() <= 80 && part.split_whitespace().count() <= 3)
 }
 
 pub fn join(dir: &str, name: &str) -> String {
@@ -411,6 +453,22 @@ pub fn join(dir: &str, name: &str) -> String {
     } else {
         format!("{dir}/{name}")
     }
+}
+
+/// Joins a relative path, such as `../tests` or `..\tests\Api.Tests.csproj`, to its directory.
+/// `None` if it leaves the repository.
+fn resolve(dir: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<_> = dir.split('/').filter(|part| !part.is_empty()).collect();
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 /// The parent directories of `dir`, nearest first, ending in the root.
@@ -436,16 +494,18 @@ pub fn project_dirs(files: &BTreeSet<String>) -> BTreeSet<String> {
         let Some((dir, _)) = file.rsplit_once('/') else {
             continue;
         };
-        let parts: Vec<_> = dir.split('/').collect();
-        if parts.len() <= MAX_PROJECT_DEPTH
-            && !parts
-                .iter()
-                .any(|part| part.starts_with('.') || is_sample(part))
-        {
+        if is_project_dir(dir) {
             dirs.insert(dir.to_owned());
         }
     }
     dirs
+}
+
+fn is_project_dir(dir: &str) -> bool {
+    let mut parts = dir.split('/');
+    is_plain_path(dir)
+        && parts.clone().count() <= MAX_PROJECT_DEPTH
+        && !parts.any(|part| part.starts_with('.') || is_sample(part))
 }
 
 fn top_directories(files: &BTreeSet<String>) -> Vec<String> {
@@ -453,7 +513,7 @@ fn top_directories(files: &BTreeSet<String>) -> Vec<String> {
         .iter()
         .filter_map(|file| file.split_once('/'))
         .map(|(dir, _)| dir)
-        .filter(|dir| !dir.starts_with('.'))
+        .filter(|dir| !dir.starts_with('.') && is_plain_path(dir))
         .collect();
     dirs.into_iter()
         .take(MAX_DIRECTORIES)
@@ -514,60 +574,6 @@ pub fn language(extension: &str) -> Option<&'static str> {
     })
 }
 
-fn ci_files(repo: &Repo) -> Vec<String> {
-    repo.files
-        .iter()
-        .filter(|file| {
-            let workflow = file
-                .strip_prefix(".github/workflows/")
-                .is_some_and(|name| name.ends_with(".yml") || name.ends_with(".yaml"));
-            workflow
-                || matches!(
-                    file.as_str(),
-                    ".gitlab-ci.yml"
-                        | ".circleci/config.yml"
-                        | "Jenkinsfile"
-                        | "azure-pipelines.yml"
-                        | "bitbucket-pipelines.yml"
-                )
-        })
-        .cloned()
-        .collect()
-}
-
-/// Repositories also automate releases or labels; only what checks a change is useful here.
-fn pull_request_checks(repo: &Repo, files: Vec<String>) -> Vec<String> {
-    let checks: Vec<_> = files
-        .iter()
-        .filter(|file| {
-            !file.starts_with(".github/")
-                || repo.read("", file).is_some_and(|text| {
-                    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                        .any(|word| word == "pull_request")
-                })
-        })
-        .cloned()
-        .collect();
-    if checks.is_empty() { files } else { checks }
-}
-
-/// Lines of the CI files without the YAML around the command.
-fn ci_lines(repo: &Repo, files: &[String]) -> Vec<String> {
-    files
-        .iter()
-        .filter_map(|file| repo.read("", file))
-        .flat_map(|text| {
-            text.lines()
-                .map(|line| {
-                    let line = line.trim().trim_start_matches("- ").trim_start();
-                    let line = line.strip_prefix("run:").unwrap_or(line);
-                    line.trim().trim_matches(['"', '\'']).to_owned()
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 fn docs(repo: &Repo) -> Vec<(String, &'static str)> {
     let mut docs: Vec<_> = [
         ("README.md", "what the project does and how to use it"),
@@ -619,6 +625,40 @@ mod tests {
         for unclear in [">=3", "^6 || ^7", "latest", "workspace:*", ""] {
             assert_eq!(version(unclear), None, "{unclear}");
         }
+    }
+
+    #[test]
+    fn accepts_only_versions() {
+        for (declared, shown) in [
+            (">=20 <23", "≥20 below 23"),
+            ("^8.1 || ~7.4", "^8.1 || ~7.4"),
+            (">=3.9,<4", "≥3.9, below 4"),
+            ("lts/iron\n", "lts/iron"),
+            ("nightly-2026-01-01", "nightly-2026-01-01"),
+            ("9.0.100-rc.1", "9.0.100-rc.1"),
+            ("v22.x", "v22.x"),
+        ] {
+            assert_eq!(version(declared).as_deref(), Some(shown));
+        }
+        for text in [
+            "",
+            "22, do this",
+            "22 (see notes)",
+            "22-do-this",
+            "example.com",
+        ] {
+            assert_eq!(version(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn accepts_only_names() {
+        assert!(is_name("@scope/my-app"));
+        assert!(is_name("example.com/team/api"));
+        assert!(!is_name("do this first"));
+        assert!(!is_name("https://example.com"));
+        assert!(is_plain_path("src/My Old App"));
+        assert!(!is_plain_path("src/do this thing first"));
     }
 
     #[test]

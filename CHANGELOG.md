@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - Binaries for Linux, macOS and Windows, on x64 and ARM64, in each GitHub release. Installing no longer requires Rust.
+- Test, lint, format and type check commands that only CI declares, read from GitHub Actions, GitLab CI and CircleCI, with the directory where they run. This also gives commands to Ruby, Swift, Elixir, Dart, Scala and Deno projects. Commands from manifests and scripts still win.
+
+### Security
+
+- Names, versions and paths of the repository are listed only when they look like one. Before, a hostile repository could put a sentence in their place.
+- The `cargo clippy` command of CI is copied only when all of its options are known. Before, a hostile repository could put its own text after it. Otherwise, `cargo clippy` is listed without them.
 
 ## [0.2.0] - 2026-12-25
 
