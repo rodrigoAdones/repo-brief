@@ -1,5 +1,6 @@
 //! Reads a repository and collects facts. Never runs anything from it.
 
+mod ci;
 mod dotnet;
 mod go;
 mod java;
@@ -8,6 +9,7 @@ mod php;
 mod python;
 mod rust;
 mod tasks;
+mod yaml;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -250,9 +252,9 @@ pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
         ci_lines: Vec::new(),
     };
 
-    let ci = ci_files(&repo);
-    repo.ci_lines = ci_lines(&repo, &ci);
-    brief.ci = pull_request_checks(&repo, ci);
+    let ci = ci::files(&repo);
+    repo.ci_lines = ci::lines(&repo, &ci);
+    brief.ci = ci::pull_request_checks(&repo, ci);
     brief.languages = languages(&repo.files);
     brief.directories = top_directories(&repo.files);
     brief.docs = docs(&repo);
@@ -301,6 +303,7 @@ pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
             });
         }
     }
+    ci::fill_gaps(&repo, &mut brief);
     brief.runtimes = runtimes.into_values().collect();
     brief.frameworks = frameworks
         .into_iter()
@@ -413,6 +416,22 @@ pub fn join(dir: &str, name: &str) -> String {
     }
 }
 
+/// Joins a relative path, such as `../tests` or `..\tests\Api.Tests.csproj`, to its directory.
+/// `None` if it leaves the repository.
+fn resolve(dir: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<_> = dir.split('/').filter(|part| !part.is_empty()).collect();
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
 /// The parent directories of `dir`, nearest first, ending in the root.
 pub fn ancestors(dir: &str) -> impl Iterator<Item = &str> {
     let mut current = dir;
@@ -436,16 +455,17 @@ pub fn project_dirs(files: &BTreeSet<String>) -> BTreeSet<String> {
         let Some((dir, _)) = file.rsplit_once('/') else {
             continue;
         };
-        let parts: Vec<_> = dir.split('/').collect();
-        if parts.len() <= MAX_PROJECT_DEPTH
-            && !parts
-                .iter()
-                .any(|part| part.starts_with('.') || is_sample(part))
-        {
+        if is_project_dir(dir) {
             dirs.insert(dir.to_owned());
         }
     }
     dirs
+}
+
+fn is_project_dir(dir: &str) -> bool {
+    let mut parts = dir.split('/');
+    parts.clone().count() <= MAX_PROJECT_DEPTH
+        && !parts.any(|part| part.starts_with('.') || is_sample(part))
 }
 
 fn top_directories(files: &BTreeSet<String>) -> Vec<String> {
@@ -512,60 +532,6 @@ pub fn language(extension: &str) -> Option<&'static str> {
         "html" => "HTML",
         _ => return None,
     })
-}
-
-fn ci_files(repo: &Repo) -> Vec<String> {
-    repo.files
-        .iter()
-        .filter(|file| {
-            let workflow = file
-                .strip_prefix(".github/workflows/")
-                .is_some_and(|name| name.ends_with(".yml") || name.ends_with(".yaml"));
-            workflow
-                || matches!(
-                    file.as_str(),
-                    ".gitlab-ci.yml"
-                        | ".circleci/config.yml"
-                        | "Jenkinsfile"
-                        | "azure-pipelines.yml"
-                        | "bitbucket-pipelines.yml"
-                )
-        })
-        .cloned()
-        .collect()
-}
-
-/// Repositories also automate releases or labels; only what checks a change is useful here.
-fn pull_request_checks(repo: &Repo, files: Vec<String>) -> Vec<String> {
-    let checks: Vec<_> = files
-        .iter()
-        .filter(|file| {
-            !file.starts_with(".github/")
-                || repo.read("", file).is_some_and(|text| {
-                    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                        .any(|word| word == "pull_request")
-                })
-        })
-        .cloned()
-        .collect();
-    if checks.is_empty() { files } else { checks }
-}
-
-/// Lines of the CI files without the YAML around the command.
-fn ci_lines(repo: &Repo, files: &[String]) -> Vec<String> {
-    files
-        .iter()
-        .filter_map(|file| repo.read("", file))
-        .flat_map(|text| {
-            text.lines()
-                .map(|line| {
-                    let line = line.trim().trim_start_matches("- ").trim_start();
-                    let line = line.strip_prefix("run:").unwrap_or(line);
-                    line.trim().trim_matches(['"', '\'']).to_owned()
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
 }
 
 fn docs(repo: &Repo) -> Vec<(String, &'static str)> {

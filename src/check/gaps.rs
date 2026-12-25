@@ -106,6 +106,8 @@ fn test_advice(kinds: &[&str]) -> &'static str {
             "Python" => return "add pytest to the development dependencies",
             "PHP" => return "add `phpunit/phpunit` to `require-dev` in `composer.json`",
             ".NET" => return "add a test project to the solution",
+            // Known only by what CI runs.
+            "Dart" | "Deno" | "Elixir" | "Ruby" | "Scala" | "Swift" => return "run the tests in CI",
             _ => {}
         }
     }

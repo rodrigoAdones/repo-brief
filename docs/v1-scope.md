@@ -7,10 +7,20 @@ repo-brief scans a repository and writes its `AGENTS.md`. With `--claude` it als
 It only reads files: no AI, no network, and it never runs anything from the repository.
 
 - **Commands** to install, build, run, test, lint and format, for Rust, Node.js, Python, PHP, Go, Java, Kotlin, C#, F# and Visual Basic, plus those in `Makefile` and `justfile`.
+- **Checks from CI**: tests, linters, formatters and type checkers that no manifest declares.
 - **Monorepos**: it looks for projects up to three directories deep and lists up to 12.
 - **Context**: languages, frameworks, versions, top-level directories, CI and documents.
 
 A command is listed only when there is evidence that the project uses it. For example, clippy appears if CI runs it or it has a config file. Deploy and publish scripts are left out, and so are the ones that keep waiting, such as `test:watch`.
+
+### How it reads CI
+
+It reads the workflows of GitHub Actions that run on pull requests, with the local ones they call, `.gitlab-ci.yml` and `.circleci/config.yml`.
+
+- **It only fills gaps.** If a project already has a test command, the one from CI is not added, because CI often has options for its own reports. When there is a gap, it lists up to three commands for it.
+- **It only accepts known tools**, such as `pytest` or `eslint`. Agents run what `AGENTS.md` says, so a command with variables, pipes or anything else that depends on the rest of the script is left out.
+- **It follows the directory**, through `working-directory`, `cd` and the like, and leaves out a command when it cannot tell where it runs.
+- **Format checks become fixes**: `black --check .` is listed as `black .`. The rest is copied as is.
 
 ## What it writes in AGENTS.md
 
@@ -57,7 +67,9 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 
 ## Known limits
 
-- Other languages, such as Ruby or Swift, are recognized but their commands are not.
+- Other languages, such as Ruby or Swift, are recognized, but their commands are found only when CI runs them.
+- CI files included from elsewhere, such as GitLab `include`, CircleCI orbs and most actions, are not followed. Neither are Azure Pipelines, Bitbucket and Jenkins.
+- The environment variables and services that CI sets up for a command are not mentioned.
 - Unity projects are recognized only as C#, because their solution is usually not in the repository.
 - If a project has both Gradle and Maven, only Gradle is reported.
 - The purpose of a script is guessed from its name, except `next start`, which runs the production build.

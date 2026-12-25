@@ -1,7 +1,7 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::{Command, Found, Framework, Purpose, Repo, ancestors, is_sample, join};
+use super::{Command, Found, Framework, Purpose, Repo, ancestors, is_sample, join, resolve};
 
 const SOLUTIONS: &[&str] = &[".sln", ".slnx"];
 const PROJECTS: &[&str] = &[".csproj", ".fsproj", ".vbproj"];
@@ -202,21 +202,6 @@ fn is_covered(repo: &Repo, dir: &str, project: &str, from_solution: bool) -> boo
                 .iter()
                 .any(|member| member == project)
         })
-}
-
-/// Joins a path written in a solution, such as `..\tests\Api.Tests.csproj`, to its directory.
-fn resolve(dir: &str, path: &str) -> Option<String> {
-    let mut parts: Vec<_> = dir.split('/').filter(|part| !part.is_empty()).collect();
-    for part in path.split(['/', '\\']) {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            part => parts.push(part),
-        }
-    }
-    Some(parts.join("/"))
 }
 
 fn has_test_packages(text: &str) -> bool {

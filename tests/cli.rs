@@ -412,6 +412,146 @@ fn lists_only_workflows_that_check_changes() {
 }
 
 #[test]
+fn fills_what_the_manifests_do_not_say_from_github_actions() {
+    let text = agents(&[
+        (
+            "package.json",
+            r#"{"scripts":{"test":"vitest"},"devDependencies":{"eslint":"9"}}"#,
+        ),
+        ("api/requirements.txt", "flask\n"),
+        ("svc/go.mod", "module x\n"),
+        (
+            ".github/workflows/ci.yml",
+            "on: pull_request
+jobs:
+  web:
+    steps:
+      - run: npm ci
+      - run: npx vitest run --coverage
+      - run: |
+          npx eslint . --max-warnings 0
+          npx prettier --check .
+  api:
+    defaults:
+      run:
+        working-directory: ./api
+    steps:
+      - run: pytest tests/unit
+      - run: pytest tests/e2e
+      - run: ruff check ${{ matrix.path }}
+      - run: mypy .
+        working-directory: missing
+  svc:
+    steps:
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          working-directory: svc
+  shared:
+    uses: ./.github/workflows/shared.yml
+",
+        ),
+        (
+            ".github/workflows/shared.yml",
+            "on: workflow_call\njobs:\n  a:\n    steps:\n      - run: cd api && black --check .\n",
+        ),
+        (
+            ".github/workflows/deploy.yml",
+            "on: push\njobs:\n  a:\n    steps:\n      - run: npx tsc --noEmit\n",
+        ),
+    ]);
+    // The script of the manifest wins over the test command of CI.
+    assert!(text.contains(
+        "- Test: `npm run test`\n- Lint: `npx eslint . --max-warnings 0`\n- Format: `npx prettier --write .`\n\n"
+    ));
+    assert!(text.contains(
+        "- Test: `pytest tests/e2e`\n- Test: `pytest tests/unit`\n- Format: `black .`\n\n"
+    ));
+    assert!(text.contains("- Test: `go test ./...`\n- Lint: `golangci-lint run`\n"));
+    for absent in ["matrix", "mypy", "tsc", "coverage"] {
+        assert!(!text.contains(absent), "{absent} in {text}");
+    }
+}
+
+#[test]
+fn reads_checks_from_gitlab() {
+    let text = agents(&[
+        ("Gemfile", ""),
+        ("app/a.rb", ""),
+        ("web/package.json", "{}"),
+        (
+            ".gitlab-ci.yml",
+            "before_script:
+  - bundle install
+.web:
+  before_script: [cd web, npm ci]
+rubocop:
+  script: bundle exec rubocop
+rspec:
+  script:
+    - bundle exec rspec
+    - bundle exec rspec $EXTRA
+eslint:
+  extends: .web
+  script:
+    - npx eslint .
+",
+        ),
+    ]);
+    assert!(
+        text.contains("### Ruby\n\n- Test: `bundle exec rspec`\n- Lint: `bundle exec rubocop`\n\n")
+    );
+    assert!(text.contains(
+        "### Node.js in `web/`\n\nRun from `web/`.\n\n- Install: `npm install`\n- Lint: `npx eslint .`\n"
+    ));
+    assert!(!text.contains("EXTRA"));
+}
+
+#[test]
+fn reads_checks_from_circleci() {
+    let text = agents(&[
+        ("composer.json", "{}"),
+        ("ui/package.json", "{}"),
+        (
+            ".circleci/config.yml",
+            "version: 2.1
+commands:
+  lint:
+    steps:
+      - run: vendor/bin/phpcs src
+jobs:
+  test:
+    working_directory: ~/shop
+    steps:
+      - checkout
+      - lint
+      - when:
+          condition: << pipeline.parameters.ui >>
+          steps:
+            - run:
+                name: UI
+                working_directory: ui
+                command: npx jest
+      - run: vendor/bin/phpunit
+",
+        ),
+    ]);
+    assert!(
+        text.contains("- Test: `vendor/bin/phpunit`\n- Lint: `vendor/bin/phpcs src`\n\n"),
+        "{text}"
+    );
+    assert!(text.contains("- Test: `npx jest`\n"));
+}
+
+#[test]
+fn a_broken_ci_file_is_a_warning() {
+    let dir = repo(&[("go.mod", "module x\n"), (".gitlab-ci.yml", "a: [")]);
+    let output = run(dir.path(), &[]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot parse .gitlab-ci.yml"));
+    assert!(read(dir.path(), "AGENTS.md").contains("go test"));
+}
+
+#[test]
 fn sample_projects_are_not_listed() {
     let package = r#"{"scripts":{"build":"x"}}"#;
     let text = agents(&[
