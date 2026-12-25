@@ -39,7 +39,7 @@ Before finishing a change, run the test, lint and format commands for the part y
 
 - Never run or import anything from the scanned repository, and never use the network.
 - The output must depend only on the repository: no dates, absolute paths or user settings.
-- Agents obey `AGENTS.md`, so text taken from a repository must pass `is_safe`, or `is_task_name` inside a command.
+- Agents obey `AGENTS.md`, so text taken from a repository must pass `is_safe`, or `is_task_name` inside a command. A command from CI must pass `ci::Check::new`, which accepts only known parts.
 - List a command only with evidence that the project uses it.
 - Never overwrite text outside the markers.
 - `check` writes nothing, and a doubtful finding is a suggestion, not an error.

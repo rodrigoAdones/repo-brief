@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use toml::Table;
 
-use super::{Command, Found, Purpose, Repo, ancestors, join};
+use super::{Command, Found, Purpose, Repo, ancestors, ci, join};
 
 pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     let Some(manifest) = manifest(repo, dir)? else {
@@ -29,6 +29,11 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
 
     let in_ci = |command| dir.is_empty().then(|| repo.ci_command(command)).flatten();
     if let Some(command) = in_ci("cargo clippy") {
+        let command = if ci::is_known(repo, &command) {
+            command
+        } else {
+            format!("cargo clippy{scope}")
+        };
         commands.push(Command::new(Purpose::Lint, command));
     } else if repo.first(dir, &["clippy.toml", ".clippy.toml"]).is_some() {
         commands.push(Command::new(Purpose::Lint, format!("cargo clippy{scope}")));

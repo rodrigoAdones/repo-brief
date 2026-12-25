@@ -18,7 +18,8 @@ A command is listed only when there is evidence that the project uses it. For ex
 It reads the workflows of GitHub Actions that run on pull requests, with the local ones they call, `.gitlab-ci.yml` and `.circleci/config.yml`.
 
 - **It only fills gaps.** If a project already has a test command, the one from CI is not added, because CI often has options for its own reports. When there is a gap, it lists up to three commands for it.
-- **It only accepts known tools**, such as `pytest` or `eslint`. Agents run what `AGENTS.md` says, so a command with variables, pipes or anything else that depends on the rest of the script is left out.
+- **It only accepts what it knows.** Agents run what `AGENTS.md` says, so a hostile repository must not be able to write there through its CI. The tool, its options and their values come from fixed lists, and any other argument must be a number or a path that exists. One unknown part leaves the whole command out. That includes variables, pipes, quoted text such as `pytest -m "not slow"`, and options that load code or install packages.
+- **It does not add downloads.** `npx` is accepted only for a tool that `package.json` declares, and `pnpm dlx` never.
 - **It follows the directory**, through `working-directory`, `cd` and the like, and leaves out a command when it cannot tell where it runs.
 - **Format checks become fixes**: `black --check .` is listed as `black .`. The rest is copied as is.
 
