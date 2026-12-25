@@ -1,6 +1,6 @@
 [package]
 name = "repo-brief"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Scan a repository and write the AGENTS.md that coding agents need, offline and without AI"

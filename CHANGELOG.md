@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Added
 
 - `repo-brief check` compares `AGENTS.md` with the repository without writing anything, and fails in CI when the generated block is out of date or the text around it, or `CLAUDE.md`, mentions paths or scripts that no longer exist. It also suggests what the repository lacks: tests, linter, CI, lockfile, language version or `.env.example`.
@@ -25,5 +27,6 @@ First version.
 - `--claude` to make `CLAUDE.md` import `AGENTS.md`.
 - `--dry-run` to print the result without writing it.
 
-[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/rodrigoAdones/repo-brief/releases/tag/v0.1.0
