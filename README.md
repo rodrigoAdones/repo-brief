@@ -28,6 +28,37 @@ Run it again whenever the repository changes. Only the text between the `repo-br
 
 If you already have an `AGENTS.md`, repo-brief leaves it alone and stops. Use `--append` to add the generated block at the end of it.
 
+### Check in CI
+
+```sh
+repo-brief check
+```
+
+This writes nothing. It prints what it finds and exits with 1 if there are errors:
+
+```text
+AGENTS.md: error: the generated block is out of date; run `repo-brief` to update it
+    - - Test: `npm run test`
+    + - Test: `npm run test:unit`
+AGENTS.md:31: error: `src/auth/login.ts` does not exist
+suggestion: no linter found; add a `lint` script to `package.json`, for example with ESLint
+2 errors, 1 suggestion
+```
+
+- **Errors** are an `AGENTS.md` that is missing or out of date, and links, paths in code format and scripts, such as `npm run e2e`, that no longer exist. It reads the text you wrote in `AGENTS.md` and `CLAUDE.md`.
+- **Suggestions** never fail. They are mentions that may not be paths, and what the repository lacks: a test command, linter, CI, lockfile, language version or `.env.example`.
+
+If it reports a path that you mention on purpose, such as a deleted file, write it without code format.
+
+In GitHub Actions, pin the version, because a newer one can generate a different block:
+
+```yaml
+- run: cargo install repo-brief --locked --version 0.2.0
+- run: repo-brief check
+```
+
+The exit code is 2 when the check cannot run, for example because the markers are damaged.
+
 ### CLAUDE.md
 
 Claude Code 2.1.277 and later reads `AGENTS.md` when there is no `CLAUDE.md`, so most repositories don't need `--claude`. Use it when you already have a `CLAUDE.md`, which hides `AGENTS.md` by default, or when someone on the team has an older version. It adds one line, `@AGENTS.md`, and keeps the rest of the file.
@@ -59,7 +90,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to propose a change. The scope of the first version is in [docs/v1-scope.md](docs/v1-scope.md), and the steps to publish a version are in [docs/releasing.md](docs/releasing.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to propose a change. The scope is in [docs/v1-scope.md](docs/v1-scope.md), and the steps to publish a version are in [docs/releasing.md](docs/releasing.md).
 
 ## License
 

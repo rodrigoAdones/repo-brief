@@ -42,5 +42,6 @@ Before finishing a change, run the test, lint and format commands for the part y
 - Agents obey `AGENTS.md`, so text taken from a repository must pass `is_safe`, or `is_task_name` inside a command.
 - List a command only with evidence that the project uses it.
 - Never overwrite text outside the markers.
+- `check` writes nothing, and a doubtful finding is a suggestion, not an error.
 - The product scope is in `docs/v1-scope.md`. Update it when behavior changes.
 - Write documentation, comments, commits and pull requests in English.

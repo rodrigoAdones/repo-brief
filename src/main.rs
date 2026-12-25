@@ -1,24 +1,48 @@
 //! Scan a repository and describe it for coding agents.
 //!
 //! The pipeline is `scan` (files to facts), `render` (facts to Markdown) and
-//! `output` (Markdown to disk without losing hand-written text).
+//! `output` (Markdown to disk without losing hand-written text). `check` compares
+//! the same facts with what the repository already has, and writes nothing.
 
+mod check;
 mod output;
 mod render;
 mod scan;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use clap::Parser;
+use clap::{Args, Parser, Subcommand};
 
 use output::Change;
 
 /// Scan a repository and write its AGENTS.md. Works offline and uses no AI.
 #[derive(Parser)]
-#[command(version, about)]
+#[command(version, about, args_conflicts_with_subcommands = true)]
 struct Cli {
+    #[command(subcommand)]
+    task: Option<Task>,
+
+    #[command(flatten)]
+    write: Write,
+}
+
+#[derive(Subcommand)]
+enum Task {
+    /// Check that AGENTS.md matches the repository, without writing anything
+    ///
+    /// Exits with 1 when it finds errors and with 2 when it cannot run. Suggestions do not
+    /// change the exit code.
+    Check {
+        /// Root of the repository to check
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+}
+
+#[derive(Args)]
+struct Write {
     /// Root of the repository to scan
     #[arg(default_value = ".")]
     path: PathBuf,
@@ -37,25 +61,49 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
-    match run(&Cli::parse()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error:#}");
-            ExitCode::FAILURE
-        }
-    }
+    let cli = Cli::parse();
+    // The code for "cannot run" differs in `check`, where 1 means that it found errors.
+    let (result, failure) = match &cli.task {
+        Some(Task::Check { path }) => (check(path), ExitCode::from(2)),
+        None => (
+            write(&cli.write).map(|()| ExitCode::SUCCESS),
+            ExitCode::FAILURE,
+        ),
+    };
+    result.unwrap_or_else(|error| {
+        eprintln!("error: {error:#}");
+        failure
+    })
 }
 
-fn run(cli: &Cli) -> Result<()> {
-    let root = cli
-        .path
+fn open(path: &Path) -> Result<PathBuf> {
+    let root = path
         .canonicalize()
-        .with_context(|| format!("cannot open {}", cli.path.display()))?;
+        .with_context(|| format!("cannot open {}", path.display()))?;
     if !root.is_dir() {
-        bail!("{} is not a directory", cli.path.display());
+        bail!("{} is not a directory", path.display());
     }
+    Ok(root)
+}
 
-    let brief = scan::scan(&root)?;
+fn check(path: &Path) -> Result<ExitCode> {
+    let root = open(path)?;
+    let (repo, brief) = scan::scan(&root)?;
+    for warning in &brief.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let findings = check::run(&repo, &brief)?;
+    print!("{}", check::report(&findings));
+    Ok(if check::has_errors(&findings) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn write(cli: &Write) -> Result<()> {
+    let root = open(&cli.path)?;
+    let (_, brief) = scan::scan(&root)?;
     for warning in &brief.warnings {
         eprintln!("warning: {warning}");
     }

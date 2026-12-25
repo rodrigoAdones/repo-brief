@@ -17,7 +17,7 @@ use anyhow::Result;
 use ignore::WalkBuilder;
 
 /// Dependency and build output directories, skipped even when they are not in .gitignore.
-const SKIPPED: &[&str] = &[
+pub const SKIPPED: &[&str] = &[
     ".git",
     ".venv",
     "__pycache__",
@@ -170,24 +170,24 @@ impl Purpose {
 }
 
 /// The scanned file list plus helpers shared by the detectors.
-struct Repo<'a> {
-    root: &'a Path,
+pub struct Repo<'a> {
+    pub root: &'a Path,
     /// Relative paths with `/` separators.
-    files: BTreeSet<String>,
+    pub files: BTreeSet<String>,
     ci_lines: Vec<String>,
 }
 
 impl Repo<'_> {
-    fn has(&self, dir: &str, name: &str) -> bool {
+    pub fn has(&self, dir: &str, name: &str) -> bool {
         self.files.contains(&join(dir, name))
     }
 
-    fn first(&self, dir: &str, names: &[&'static str]) -> Option<&'static str> {
+    pub fn first(&self, dir: &str, names: &[&'static str]) -> Option<&'static str> {
         names.iter().copied().find(|name| self.has(dir, name))
     }
 
     /// Text of a scanned file. Missing, ignored and non UTF-8 files read as `None`.
-    fn read(&self, dir: &str, name: &str) -> Option<String> {
+    pub fn read(&self, dir: &str, name: &str) -> Option<String> {
         let path = join(dir, name);
         if !self.files.contains(&path) {
             return None;
@@ -240,7 +240,8 @@ const DETECTORS: &[Detector] = &[
     tasks::detect_just,
 ];
 
-pub fn scan(root: &Path) -> Result<Brief> {
+/// Returns the facts, and the file list for the checks that need more than the facts.
+pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
     let mut brief = Brief::default();
     let files = list_files(root, &mut brief.warnings);
     let mut repo = Repo {
@@ -308,7 +309,7 @@ pub fn scan(root: &Path) -> Result<Brief> {
             None => name.to_owned(),
         })
         .collect();
-    Ok(brief)
+    Ok((repo, brief))
 }
 
 fn list_files(root: &Path, warnings: &mut Vec<String>) -> BTreeSet<String> {
@@ -357,7 +358,7 @@ fn list_files(root: &Path, warnings: &mut Vec<String>) -> BTreeSet<String> {
 
 /// Whether text from the repository can be quoted in Markdown as is. Agents obey AGENTS.md,
 /// so a file or script name must not be able to break out of its line or its code span.
-fn is_safe(text: &str) -> bool {
+pub fn is_safe(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 200
         && !text
@@ -366,7 +367,7 @@ fn is_safe(text: &str) -> bool {
 }
 
 /// Stricter than `is_safe`: the name ends up inside a shell command.
-fn is_task_name(name: &str) -> bool {
+pub fn is_task_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name.len() <= 60
         && name
@@ -404,7 +405,7 @@ fn readable(range: &str) -> String {
         .replace('>', "above ")
 }
 
-fn join(dir: &str, name: &str) -> String {
+pub fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() {
         name.to_owned()
     } else {
@@ -413,7 +414,7 @@ fn join(dir: &str, name: &str) -> String {
 }
 
 /// The parent directories of `dir`, nearest first, ending in the root.
-fn ancestors(dir: &str) -> impl Iterator<Item = &str> {
+pub fn ancestors(dir: &str) -> impl Iterator<Item = &str> {
     let mut current = dir;
     std::iter::from_fn(move || {
         if current.is_empty() {
@@ -424,12 +425,12 @@ fn ancestors(dir: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn is_sample(dir: &str) -> bool {
+pub fn is_sample(dir: &str) -> bool {
     SAMPLES.contains(&dir) || dir.starts_with("template-")
 }
 
 /// Directories that may hold a manifest, the root first.
-fn project_dirs(files: &BTreeSet<String>) -> BTreeSet<String> {
+pub fn project_dirs(files: &BTreeSet<String>) -> BTreeSet<String> {
     let mut dirs = BTreeSet::from([String::new()]);
     for file in files {
         let Some((dir, _)) = file.rsplit_once('/') else {
@@ -482,7 +483,7 @@ fn languages(files: &BTreeSet<String>) -> Vec<String> {
         .collect()
 }
 
-fn language(extension: &str) -> Option<&'static str> {
+pub fn language(extension: &str) -> Option<&'static str> {
     Some(match extension {
         "rs" => "Rust",
         "ts" | "tsx" | "mts" | "cts" => "TypeScript",

@@ -1,0 +1,313 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use tempfile::TempDir;
+
+const PACKAGE: &str = r#"{
+    "name": "shop",
+    "engines": {"node": ">=22"},
+    "scripts": {"test": "vitest", "lint": "eslint ."},
+    "devDependencies": {"vitest": "4"}
+}"#;
+const CI: &str = "on: pull_request\njobs:\n";
+
+/// A repository without gaps, plus the given files, with its AGENTS.md generated.
+fn repo(files: &[(&str, &str)]) -> TempDir {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "package.json", PACKAGE);
+    write(dir.path(), "package-lock.json", "{}");
+    write(dir.path(), ".github/workflows/ci.yml", CI);
+    write(dir.path(), "src/index.ts", "");
+    for (path, text) in files {
+        write(dir.path(), path, text);
+    }
+    let output = run(&[dir.path().to_str().unwrap()]);
+    assert!(output.status.success(), "{output:?}");
+    dir
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_repo-brief"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Exit code and report.
+fn check(root: &Path) -> (i32, String) {
+    let output = run(&["check", root.to_str().unwrap()]);
+    let report = String::from_utf8(output.stdout).unwrap();
+    (output.status.code().unwrap(), report)
+}
+
+/// The report for a repository whose AGENTS.md ends with the given notes.
+fn check_notes(files: &[(&str, &str)], notes: &str) -> (i32, String) {
+    let dir = repo(files);
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(path, format!("{text}\n{notes}\n")).unwrap();
+    check(dir.path())
+}
+
+#[test]
+fn a_fresh_file_passes() {
+    let dir = repo(&[]);
+    assert_eq!(
+        check(dir.path()),
+        (0, "0 errors, 0 suggestions\n".to_owned())
+    );
+}
+
+#[test]
+fn windows_line_endings_are_not_a_change() {
+    let dir = repo(&[]);
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(path, text.replace('\n', "\r\n")).unwrap();
+    assert_eq!(check(dir.path()).0, 0);
+}
+
+#[test]
+fn an_outdated_block_fails_and_nothing_is_written() {
+    let dir = repo(&[]);
+    let before = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
+    write(
+        dir.path(),
+        "package.json",
+        &PACKAGE.replace("\"test\"", "\"test:unit\""),
+    );
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 1);
+    assert_eq!(
+        report,
+        "AGENTS.md: error: the generated block is out of date; run `repo-brief` to update it
+    - - Test: `npm run test`
+    + - Test: `npm run test:unit`
+1 error, 0 suggestions
+"
+    );
+    let after = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn a_missing_file_fails() {
+    let dir = repo(&[]);
+    fs::remove_file(dir.path().join("AGENTS.md")).unwrap();
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 1);
+    assert!(report.contains("AGENTS.md: error: the file does not exist"));
+    assert!(!dir.path().join("AGENTS.md").exists());
+}
+
+#[test]
+fn a_file_without_the_block_is_still_read() {
+    let dir = repo(&[]);
+    write(dir.path(), "AGENTS.md", "Start in `src/old.ts`.\n");
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 1);
+    assert!(report.contains("AGENTS.md:1: error: `src/old.ts` does not exist"));
+    assert!(report.contains("suggestion: there is no generated block"));
+}
+
+#[test]
+fn damaged_markers_cannot_be_checked() {
+    let dir = repo(&[]);
+    write(dir.path(), "AGENTS.md", "<!-- repo-brief:start -->\n");
+    let output = run(&["check", dir.path().to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("markers"));
+}
+
+#[test]
+fn mentions_of_things_that_do_not_exist_fail() {
+    for (notes, problem) in [
+        ("See `src/old.ts:12`.", "`src/old.ts` does not exist"),
+        ("Look in `src/auth/`.", "`src/auth/` does not exist"),
+        (
+            "Read [the guide](docs/guide.md#top).",
+            "`docs/guide.md` does not exist",
+        ),
+        ("[guide]: <docs/a%20b.md>", "`docs/a b.md` does not exist"),
+        ("Run `npm run e2e`.", "no package.json defines `e2e`"),
+        (
+            "Run `CI=1 npm run test && npm run e2e`.",
+            "no package.json defines `e2e`",
+        ),
+        (
+            "```sh\n$ pnpm run e2e\n```",
+            "no package.json defines `e2e`",
+        ),
+        (
+            "Run `bash src/setup.sh --all`.",
+            "`src/setup.sh` does not exist",
+        ),
+        ("Run `make deploy`.", "no Makefile defines `deploy`"),
+    ] {
+        let (code, report) = check_notes(&[], notes);
+        assert!(
+            report.contains(&format!("error: {problem}")),
+            "{notes}: {report}"
+        );
+        assert_eq!(code, 1, "{notes}");
+    }
+}
+
+#[test]
+fn reports_the_line_in_the_file() {
+    let dir = repo(&[]);
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap() + "\n`src/old.ts`\n";
+    fs::write(path, &text).unwrap();
+    let line = text.lines().count();
+    let expected = format!("AGENTS.md:{line}: error: `src/old.ts`");
+    assert!(check(dir.path()).1.contains(&expected));
+}
+
+#[test]
+fn correct_and_unrelated_mentions_pass() {
+    let files = [
+        (".gitignore", "cache/\n"),
+        ("apps/web/lib/api.ts", ""),
+        ("apps/web/package.json", r#"{"scripts": {"dev": "x"}}"#),
+        ("Makefile", "build test: deps\n"),
+        ("a b.md", ""),
+    ];
+    for notes in [
+        "`src/index.ts:3`, `src/`, `./src/index.ts` and [index](/src/index.ts)",
+        "[spaces](a%20b.md), [site](https://example.com/a.md), [section](#rules)",
+        "`lib/api.ts` is relative to a package",
+        "`npm run dev`, `npm run test -- --run`, `make test` and `make -C other x`",
+        "`src/cache/data.json`, `node_modules/x/index.js` and `dist/app.js` are generated",
+        "Name branches `feat/login` or `fix/`; use `origin/main` and `application/json`",
+        "`src/**/*.ts`, `src/<name>.ts`, `src/your-page/index.ts` and `/api/users.json`",
+        "`@scope/pkg`, `~/.config/x.toml`, `example.com/x.html` and `../other/x.ts`",
+        "<!-- `src/old.ts` -->",
+        "```ts\nimport './old.ts'\nnpm run e2e\n```",
+    ] {
+        let (code, report) = check_notes(&files, notes);
+        assert!(!report.contains("AGENTS.md:"), "{notes}: {report}");
+        assert_eq!(code, 0, "{notes}");
+    }
+}
+
+#[test]
+fn doubtful_mentions_do_not_fail() {
+    for notes in [
+        "`legacy/`",
+        "`lib/old.ts`",
+        "`src/old`",
+        "`yarn run eslint`",
+    ] {
+        let (code, report) = check_notes(&[], notes);
+        assert!(report.contains("suggestion:"), "{notes}: {report}");
+        assert_eq!(code, 0, "{notes}");
+    }
+}
+
+#[test]
+fn claude_file_is_checked_with_its_imports() {
+    let dir = repo(&[]);
+    write(
+        dir.path(),
+        "CLAUDE.md",
+        "@AGENTS.md\n@docs/style.md\nWrite to @someone about @org/pkg.\n",
+    );
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 1);
+    assert_eq!(
+        report,
+        "CLAUDE.md:2: error: `docs/style.md` does not exist\n1 error, 0 suggestions\n"
+    );
+
+    write(dir.path(), "CLAUDE.md", "Be brief.\n");
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 0);
+    assert!(report.contains("CLAUDE.md: suggestion: it does not import AGENTS.md"));
+}
+
+#[test]
+fn gaps_are_suggestions() {
+    let dir = TempDir::new().unwrap();
+    write(
+        dir.path(),
+        "package.json",
+        r#"{"dependencies": {"next": "16"}}"#,
+    );
+    write(dir.path(), ".gitignore", ".env*\n");
+    write(dir.path(), "app/page.ts", "fetch(process.env.API_URL)");
+    run(&[dir.path().to_str().unwrap()]);
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 0);
+    for gap in [
+        "no test command found; add a `test` script",
+        "no linter found; add a `lint` script",
+        "no CI found",
+        "`package.json` has no lockfile",
+        "`package.json` does not say which version",
+        "`app/page.ts` reads the environment variable `API_URL`",
+    ] {
+        assert!(
+            report.contains(&format!("suggestion: {gap}")),
+            "{gap}: {report}"
+        );
+    }
+    assert!(report.ends_with("0 errors, 6 suggestions\n"));
+}
+
+#[test]
+fn finds_gaps_in_other_languages() {
+    for (files, gaps) in [
+        (
+            vec![("requirements.txt", "flask>=3\n")],
+            ["`requirements.txt` has no lockfile", "or `requires-python`"],
+        ),
+        (
+            vec![("Cargo.toml", "[package]\nname = \"x\"\n")],
+            ["commit `Cargo.lock`", "add `rust-version`"],
+        ),
+        (
+            vec![("composer.json", r#"{"require": {"slim/slim": "4"}}"#)],
+            ["commit `composer.lock`", "add `php` to `require`"],
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        for (path, text) in files {
+            write(dir.path(), path, text);
+        }
+        let (_, report) = check(dir.path());
+        for gap in gaps {
+            assert!(report.contains(gap), "{gap}: {report}");
+        }
+    }
+}
+
+#[test]
+fn packages_share_the_files_of_the_root() {
+    let dir = repo(&[(
+        "apps/web/package.json",
+        r#"{"dependencies": {"next": "16"}}"#,
+    )]);
+    let (_, report) = check(dir.path());
+    assert_eq!(report, "0 errors, 0 suggestions\n");
+}
+
+#[test]
+fn a_directory_called_check_can_still_be_scanned() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "check/README.md", "");
+    let output = Command::new(env!("CARGO_BIN_EXE_repo-brief"))
+        .arg("./check")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(dir.path().join("check/AGENTS.md").exists());
+}
