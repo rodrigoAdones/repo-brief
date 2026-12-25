@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use super::{Command, Found, Purpose, Repo, framework, is_task_name, join, readable};
+use super::{Command, Found, Purpose, Repo, framework, is_task_name, join, version};
 
 const FRAMEWORKS: &[(&str, &str)] = &[
     ("laravel/framework", "Laravel"),
@@ -104,8 +104,9 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
 /// The PHP version from composer.json or, failing that, the minimum of the locked framework.
 fn runtime(repo: &Repo, dir: &str, composer: &Value) -> Option<String> {
     for path in ["/require/php", "/config/platform/php"] {
-        if let Some(version) = composer.pointer(path).and_then(Value::as_str) {
-            return Some(format!("PHP {}", readable(version)));
+        let declared = composer.pointer(path).and_then(Value::as_str);
+        if let Some(version) = declared.and_then(version) {
+            return Some(format!("PHP {version}"));
         }
     }
     let lock: Value = serde_json::from_str(&repo.read(dir, "composer.lock")?).ok()?;
@@ -114,7 +115,7 @@ fn runtime(repo: &Repo, dir: &str, composer: &Value) -> Option<String> {
         let locked = packages
             .iter()
             .find(|locked| locked.get("name").and_then(Value::as_str) == Some(package))?;
-        let version = readable(locked.pointer("/require/php")?.as_str()?);
+        let version = version(locked.pointer("/require/php")?.as_str()?)?;
         Some(format!("PHP {version} (minimum for {name})"))
     })
 }

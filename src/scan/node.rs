@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use super::{Command, Found, Purpose, Repo, ancestors, framework, is_task_name, join, readable};
+use super::{Command, Found, Purpose, Repo, ancestors, framework, is_task_name, join, version};
 
 const FRAMEWORKS: &[(&str, &str)] = &[
     ("next", "Next.js"),
@@ -88,10 +88,10 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         gulp?
             .trim_start_matches(['^', '~'])
             .starts_with("3.")
-            .then(|| "<12 (gulp 3 fails on later versions)".to_owned())
+            .then(|| "below 12 (gulp 3 fails on later versions)".to_owned())
     };
-    let engine = || Some(package.get("engines")?.get("node")?.as_str()?.to_owned());
-    let nvmrc = || Some(repo.read(dir, ".nvmrc")?.trim().to_owned());
+    let engine = || version(package.get("engines")?.get("node")?.as_str()?);
+    let nvmrc = || version(&repo.read(dir, ".nvmrc")?);
     Ok(Some(Found {
         kind: "Node.js",
         name: package
@@ -101,7 +101,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         runtime: nvmrc()
             .or_else(engine)
             .or_else(gulp_limit)
-            .map(|version| format!("Node.js {}", readable(&version))),
+            .map(|version| format!("Node.js {version}")),
         frameworks: FRAMEWORKS
             .iter()
             .filter_map(|(dependency, name)| Some(framework(name, constraint(dependency)?)))

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result};
 use toml::{Table, Value};
 
-use super::{Command, Found, Purpose, Repo, ancestors, is_task_name, join, readable};
+use super::{Command, Found, Purpose, Repo, ancestors, is_task_name, join, version};
 
 const FRAMEWORKS: &[(&str, &str)] = &[
     ("django", "Django"),
@@ -103,12 +103,12 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     }
 
     let project = |key| Some(pyproject.get("project")?.get(key)?.as_str()?.to_owned());
-    let pinned = || Some(repo.read(dir, ".python-version")?.trim().to_owned());
-    let runtime = pinned().or_else(|| project("requires-python"));
+    let pinned = || version(&repo.read(dir, ".python-version")?);
+    let runtime = pinned().or_else(|| version(&project("requires-python")?));
     Ok(Some(Found {
         kind: "Python",
         name: project("name").or_else(|| Some(tool("poetry")?.get("name")?.as_str()?.to_owned())),
-        runtime: runtime.map(|version| format!("Python {}", readable(&version))),
+        runtime: runtime.map(|version| format!("Python {version}")),
         frameworks: FRAMEWORKS
             .iter()
             .filter(|(package, _)| dependencies.contains(*package))

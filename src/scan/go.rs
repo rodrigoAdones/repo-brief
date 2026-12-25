@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use super::{Command, Found, Purpose, Repo};
+use super::{Command, Found, Purpose, Repo, version};
 
 pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     let Some(text) = repo.read(dir, "go.mod") else {
@@ -27,7 +27,9 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     Ok(Some(Found {
         kind: "Go",
         name: directive("module "),
-        runtime: directive("go ").map(|version| format!("Go {version}")),
+        runtime: directive("go ")
+            .and_then(|declared| version(&declared))
+            .map(|version| format!("Go {version}")),
         frameworks: Vec::new(),
         commands,
     }))

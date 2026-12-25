@@ -4,7 +4,8 @@ use serde_json::Value;
 
 use super::yaml::{self, Node};
 use super::{
-    Brief, Command, MAX_PROJECTS, Project, Purpose, Repo, ancestors, is_project_dir, join, resolve,
+    Brief, Command, MAX_PROJECTS, Project, Purpose, Repo, ancestors, is_plain_path, is_project_dir,
+    join, resolve,
 };
 
 const GITLAB: &str = ".gitlab-ci.yml";
@@ -33,7 +34,7 @@ pub fn files(repo: &Repo) -> Vec<String> {
     repo.files
         .iter()
         .filter(|file| {
-            is_workflow(file)
+            (is_workflow(file) && is_plain_path(file))
                 || matches!(
                     file.as_str(),
                     GITLAB

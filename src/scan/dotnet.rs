@@ -1,7 +1,10 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::{Command, Found, Framework, Purpose, Repo, ancestors, is_sample, join, resolve};
+use super::{
+    Command, Found, Framework, Purpose, Repo, ancestors, is_plain_path, is_sample, join, resolve,
+    version,
+};
 
 const SOLUTIONS: &[&str] = &[".sln", ".slnx"];
 const PROJECTS: &[&str] = &[".csproj", ".fsproj", ".vbproj"];
@@ -358,7 +361,7 @@ fn runtime(repo: &Repo, dir: &str, projects: &[Project], legacy: bool) -> Option
     let global = global_json(repo, dir);
     let sdk = global
         .as_ref()
-        .and_then(|global| global.pointer("/sdk/version")?.as_str());
+        .and_then(|global| version(global.pointer("/sdk/version")?.as_str()?));
     match (target, sdk) {
         (Some(target), Some(sdk)) => Some(format!(".NET {target} (SDK {sdk})")),
         (Some(target), None) => Some(format!(".NET {target}")),
@@ -401,7 +404,7 @@ fn without_comments(text: &str) -> String {
 /// The path as one word of a shell command, or `None` when quotes would not be enough.
 fn shell_path(path: &str) -> Option<String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "._-/".contains(c);
-    if path.starts_with('-') {
+    if path.starts_with('-') || !is_plain_path(path) {
         None
     } else if path.chars().all(plain) {
         Some(path.to_owned())

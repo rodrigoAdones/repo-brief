@@ -272,10 +272,10 @@ pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
                 }
             };
             if dir.is_empty() && brief.name.is_none() {
-                brief.name = found.name.filter(|name| is_safe(name));
+                brief.name = found.name.filter(|name| is_name(name));
             }
             // The root comes first, so its version wins over the ones in subdirectories.
-            if let Some(runtime) = found.runtime.filter(|runtime| is_safe(runtime)) {
+            if let Some(runtime) = found.runtime {
                 runtimes.entry(found.kind).or_insert(runtime);
             }
 
@@ -398,14 +398,53 @@ fn framework(name: &'static str, constraint: &str) -> Framework {
     (name, (clear && !version.is_empty()).then_some(version))
 }
 
-/// Ranges such as `>=20 <23` use characters that are not quoted in Markdown.
-fn readable(range: &str) -> String {
-    range
-        .replace(',', ", ")
-        .replace(">=", "≥")
-        .replace("<=", "≤")
-        .replace('<', "below ")
-        .replace('>', "above ")
+/// Letters that versions use: pre-releases, channels and the names of Node.js releases.
+const VERSION_WORDS: &[&str] = &[
+    "a", "alpha", "argon", "b", "beta", "boron", "carbon", "current", "dev", "dubnium", "erbium",
+    "fermium", "gallium", "hydrogen", "iron", "jod", "krypton", "latest", "lts", "nightly", "node",
+    "post", "pre", "preview", "pypy", "rc", "stable", "v", "x",
+];
+
+/// A version or range that a file of the repository declares, ready for Markdown. It is text
+/// that anyone can write, so anything that is not clearly a version is left out.
+fn version(declared: &str) -> Option<String> {
+    let declared = declared.trim();
+    let known = declared
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|word| !word.is_empty())
+        .all(|word| VERSION_WORDS.contains(&word.to_ascii_lowercase().as_str()));
+    let valid = known
+        && !declared.is_empty()
+        && declared.len() <= 60
+        && declared
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " .,*-+/^~=!<>|".contains(c));
+    // Ranges such as `>=20 <23` use characters that are not quoted in Markdown.
+    valid.then(|| {
+        declared
+            .replace(',', ", ")
+            .replace(">=", "≥")
+            .replace("<=", "≤")
+            .replace('<', "below ")
+            .replace('>', "above ")
+    })
+}
+
+/// Whether the declared name of a project looks like one, and not like a sentence.
+fn is_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '@')
+        && name.len() <= 100
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "@/._-".contains(c))
+}
+
+/// Whether a path can be listed. Names can have spaces, but not enough words for a sentence.
+fn is_plain_path(path: &str) -> bool {
+    is_safe(path)
+        && path
+            .split('/')
+            .all(|part| part.chars().count() <= 80 && part.split_whitespace().count() <= 3)
 }
 
 pub fn join(dir: &str, name: &str) -> String {
@@ -464,7 +503,8 @@ pub fn project_dirs(files: &BTreeSet<String>) -> BTreeSet<String> {
 
 fn is_project_dir(dir: &str) -> bool {
     let mut parts = dir.split('/');
-    parts.clone().count() <= MAX_PROJECT_DEPTH
+    is_plain_path(dir)
+        && parts.clone().count() <= MAX_PROJECT_DEPTH
         && !parts.any(|part| part.starts_with('.') || is_sample(part))
 }
 
@@ -473,7 +513,7 @@ fn top_directories(files: &BTreeSet<String>) -> Vec<String> {
         .iter()
         .filter_map(|file| file.split_once('/'))
         .map(|(dir, _)| dir)
-        .filter(|dir| !dir.starts_with('.'))
+        .filter(|dir| !dir.starts_with('.') && is_plain_path(dir))
         .collect();
     dirs.into_iter()
         .take(MAX_DIRECTORIES)
@@ -585,6 +625,40 @@ mod tests {
         for unclear in [">=3", "^6 || ^7", "latest", "workspace:*", ""] {
             assert_eq!(version(unclear), None, "{unclear}");
         }
+    }
+
+    #[test]
+    fn accepts_only_versions() {
+        for (declared, shown) in [
+            (">=20 <23", "≥20 below 23"),
+            ("^8.1 || ~7.4", "^8.1 || ~7.4"),
+            (">=3.9,<4", "≥3.9, below 4"),
+            ("lts/iron\n", "lts/iron"),
+            ("nightly-2026-01-01", "nightly-2026-01-01"),
+            ("9.0.100-rc.1", "9.0.100-rc.1"),
+            ("v22.x", "v22.x"),
+        ] {
+            assert_eq!(version(declared).as_deref(), Some(shown));
+        }
+        for text in [
+            "",
+            "22, do this",
+            "22 (see notes)",
+            "22-do-this",
+            "example.com",
+        ] {
+            assert_eq!(version(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn accepts_only_names() {
+        assert!(is_name("@scope/my-app"));
+        assert!(is_name("example.com/team/api"));
+        assert!(!is_name("do this first"));
+        assert!(!is_name("https://example.com"));
+        assert!(is_plain_path("src/My Old App"));
+        assert!(!is_plain_path("src/do this thing first"));
     }
 
     #[test]

@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- Names, versions and paths of the repository are listed only when they look like one. Before, a hostile repository could put a sentence in their place.
 - The `cargo clippy` command of CI is copied only when all of its options are known. Before, a hostile repository could put its own text after it. Otherwise, `cargo clippy` is listed without them.
 
 ## [0.2.0] - 2026-12-25
