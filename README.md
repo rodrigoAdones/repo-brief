@@ -7,13 +7,42 @@ Scan a repository and write the `AGENTS.md` that coding agents need. It works of
 
 ## Install
 
-You need Rust 1.88 or later.
+Versions after 0.2.0 include binaries that need nothing else installed. Pick yours:
+
+| | File in the [latest release](https://github.com/rodrigoAdones/repo-brief/releases/latest) |
+| --- | --- |
+| macOS, Apple silicon | `repo-brief-aarch64-apple-darwin.tar.gz` |
+| macOS, Intel | `repo-brief-x86_64-apple-darwin.tar.gz` |
+| Linux, x64 | `repo-brief-x86_64-unknown-linux-musl.tar.gz` |
+| Linux, ARM64 | `repo-brief-aarch64-unknown-linux-musl.tar.gz` |
+| Windows, x64 | `repo-brief-x86_64-pc-windows-msvc.zip` |
+| Windows, ARM64 | `repo-brief-aarch64-pc-windows-msvc.zip` |
+
+On macOS and Linux, put the name of your file in the first line:
+
+```sh
+file=repo-brief-aarch64-apple-darwin.tar.gz
+mkdir -p ~/.local/bin
+curl -fsSL "https://github.com/rodrigoAdones/repo-brief/releases/latest/download/$file" | tar -xz -C ~/.local/bin repo-brief
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$file = "repo-brief-x86_64-pc-windows-msvc.zip"
+Invoke-WebRequest "https://github.com/rodrigoAdones/repo-brief/releases/latest/download/$file" -OutFile "$env:TEMP\$file"
+Expand-Archive "$env:TEMP\$file" "$HOME\.local\bin" -Force
+```
+
+If the terminal does not find `repo-brief`, add that `.local/bin` directory to your `PATH`. The binaries are not signed by Apple or Microsoft, so a file downloaded with the browser may be blocked; the commands above avoid that on macOS. To check that a file was built by this repository, run `gh attestation verify <file> --repo rodrigoAdones/repo-brief`.
+
+With Rust 1.88 or later, you can build it instead:
 
 ```sh
 cargo install repo-brief --locked
 ```
 
-Run the same command to update. Changes are listed in the [changelog](CHANGELOG.md).
+Run the same commands to update. Changes are listed in the [changelog](CHANGELOG.md).
 
 ## Use
 

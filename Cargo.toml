@@ -11,6 +11,13 @@ keywords = ["agents", "agents-md", "ai", "cli", "documentation"]
 categories = ["command-line-utilities", "development-tools"]
 include = ["/src", "/tests", "/CHANGELOG.md", "/LICENSE", "/README.md"]
 
+# cargo-binstall finds the archives by name; the program is at their root.
+[package.metadata.binstall]
+bin-dir = "{ bin }{ binary-ext }"
+
+[profile.release]
+strip = true
+
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

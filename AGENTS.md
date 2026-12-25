@@ -24,6 +24,7 @@ Before finishing a change, run the test, lint and format commands for the part y
 
 ## CI
 
+- `.github/workflows/binaries.yml`
 - `.github/workflows/ci.yml`
 
 ## Read when relevant
