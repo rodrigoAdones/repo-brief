@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Binaries for Linux, macOS and Windows, on x64 and ARM64, in each GitHub release. Installing no longer requires Rust.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
