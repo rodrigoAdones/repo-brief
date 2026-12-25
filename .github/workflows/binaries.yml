@@ -1,0 +1,65 @@
+name: Binaries
+
+# Called by release.yml. In pull requests it only checks that every binary still builds and runs.
+on:
+  workflow_call:
+  pull_request:
+    paths: [.github/workflows/binaries.yml, Cargo.lock, Cargo.toml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        # Each binary is built on its own system, so it can be run before it is published.
+        # README.md and cargo-binstall rely on the file names, which have no version.
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-26-intel }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET"
+      - run: cargo +stable build --release --locked --target "$TARGET"
+        env:
+          # Without this, Windows asks for the Visual C++ runtime. musl is static already.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+          CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      - name: Pack
+        run: |
+          mkdir dist
+          cp LICENSE "target/$TARGET/release/repo-brief" dist/
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "../repo-brief-$TARGET.zip" LICENSE repo-brief.exe
+          else
+            tar -czf "../repo-brief-$TARGET.tar.gz" LICENSE repo-brief
+          fi
+      - name: Unpack and run
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z x "repo-brief-$TARGET.zip" -o"$RUNNER_TEMP/unpacked"
+          else
+            tar -xzf "repo-brief-$TARGET.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          fi
+          "$RUNNER_TEMP/unpacked/repo-brief" --version
+          "$RUNNER_TEMP/unpacked/repo-brief" check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repo-brief-${{ matrix.target }}
+          path: repo-brief-${{ matrix.target }}.*
+          if-no-files-found: error

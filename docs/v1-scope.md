@@ -53,7 +53,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - Cursor rules and formats for other agents.
 - Refining the text with the user's own AI.
 - GitHub app and a version for teams.
-- Prebuilt binaries, npm and Homebrew.
+- Installing with Homebrew, Scoop or npm.
 
 ## Known limits
 
