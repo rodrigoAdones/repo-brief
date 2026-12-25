@@ -32,15 +32,21 @@ crates.io requires the first version to be published by hand. After that, GitHub
 ## Later versions
 
 1. In a pull request, change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and move the `Unreleased` notes in `CHANGELOG.md` to a section with the version and date. Update the links at the end of the file, and the version in the CI example of `README.md`.
-2. Merge it, then tag that commit on `main` with `v` and the version, and push the tag.
+2. Merge it, then tag that commit on `main` with `v` and the version, and push the tag. Check the commit first: a pushed `v*` tag cannot be moved or deleted.
 3. The workflow builds and runs the binaries for each system. If one fails, nothing is published.
 4. Approve the `release` deployment on GitHub. The workflow tests, publishes to crates.io and creates the GitHub release with the binaries.
 
 The binaries are built by `binaries.yml`, which also runs in pull requests that change it or the dependencies.
 
+## If the workflow fails
+
+Use **Re-run failed jobs** in GitHub Actions. It keeps the binaries already built, and skips crates.io if the version is there. The GitHub release stays a draft until it has every binary, because releases are immutable: once published, their files cannot change.
+
+If the error is in the workflow itself, running it again does not help, because it uses the files of the tag. Fix it on `main` and release a new version.
+
 ## Choosing the version
 
-What users depend on is the command line, its exit codes and the block markers. Before 1.0, raise the minor version for a change that breaks any of them or raises the minimum Rust version, and the patch version for the rest.
+What users depend on is the command line, its exit codes and the block markers. Before 1.0, raise the minor version for a new feature, a change that breaks any of them or a higher minimum Rust version. A version with only fixes raises the patch.
 
 ## If a version is broken
 

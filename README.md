@@ -7,7 +7,7 @@ Scan a repository and write the `AGENTS.md` that coding agents need. It works of
 
 ## Install
 
-Versions after 0.2.0 include binaries that need nothing else installed. Pick yours:
+Versions since 0.3.0 include binaries that need nothing else installed. Pick yours:
 
 | | File in the [latest release](https://github.com/rodrigoAdones/repo-brief/releases/latest) |
 | --- | --- |
@@ -82,7 +82,7 @@ If it reports a path that you mention on purpose, such as a deleted file, write 
 In GitHub Actions, pin the version, because a newer one can generate a different block:
 
 ```yaml
-- run: cargo install repo-brief --locked --version 0.2.0
+- run: cargo install repo-brief --locked --version 0.3.0
 - run: repo-brief check
 ```
 
