@@ -8,6 +8,8 @@ use serde_json::Value;
 use toml::Table;
 
 use super::references::is_ignored;
+use super::score::Loss;
+use super::testing::has_tests;
 use super::{Finding, Level};
 use crate::scan::{Brief, Purpose, Repo, ancestors, is_sample, join, project_dirs};
 
@@ -64,21 +66,42 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     }
     let kinds: Vec<_> = brief.projects.iter().map(|project| project.kind).collect();
     let mut messages = Vec::new();
-    if !brief.has(Purpose::Test) {
-        messages.push(format!("no test command found; {}", test_advice(&kinds)));
+    let command = (!brief.has(Purpose::Test)).then(|| test_advice(&kinds));
+    match (has_tests(repo, brief), command) {
+        (Some(false), None) => messages.push((
+            Some(Loss::Tests),
+            "no tests found; write some, so an agent can verify its changes".to_owned(),
+        )),
+        (Some(false), Some(advice)) => messages.push((
+            Some(Loss::Tests),
+            format!("no tests found; write some, and {advice}"),
+        )),
+        // The command is the only evidence when the tests cannot be read.
+        (None, Some(advice)) => messages.push((
+            Some(Loss::Tests),
+            format!("no test command found; {advice}"),
+        )),
+        (Some(true), Some(advice)) => {
+            messages.push((
+                None,
+                format!("there are tests, but no command for them; {advice}"),
+            ));
+        }
+        (Some(true) | None, None) => {}
     }
     // Languages without advice are those whose linters the scan does not know.
     if !brief.has(Purpose::Lint)
         && let Some(advice) = kinds.iter().find_map(|kind| lint_advice(kind))
     {
-        messages.push(format!("no linter found; {advice}"));
+        messages.push((Some(Loss::Linter), format!("no linter found; {advice}")));
     }
     if brief.ci.is_empty() {
-        messages.push(
+        messages.push((
+            Some(Loss::Ci),
             "no CI found; add a workflow that runs the tests on every pull request, such as \
              `.github/workflows/ci.yml`"
                 .to_owned(),
-        );
+        ));
     }
 
     let mut unlocked = Gaps::default();
@@ -90,12 +113,20 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
         php(repo, &dir, &mut unlocked, &mut unpinned);
         go(repo, &dir, &mut unlocked);
     }
-    messages.extend(unlocked.messages("has no lockfile"));
-    messages.extend(unpinned.messages("does not say which version of the language it needs"));
-    messages.extend(env_example(repo));
+    let unlocked = unlocked.messages("has no lockfile");
+    messages.extend(unlocked.map(|message| (Some(Loss::Lockfile), message)));
+    let unpinned = unpinned.messages("does not say which version of the language it needs");
+    messages.extend(unpinned.map(|message| (Some(Loss::Version), message)));
+    messages.extend(env_example(repo).map(|message| (Some(Loss::EnvExample), message)));
     messages
         .into_iter()
-        .map(|message| Finding::new(Level::Suggestion, message))
+        .map(|(loss, message)| {
+            let finding = Finding::new(Level::Suggestion, message);
+            match loss {
+                Some(loss) => finding.costs(loss),
+                None => finding,
+            }
+        })
         .collect()
 }
 

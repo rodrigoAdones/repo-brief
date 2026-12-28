@@ -32,12 +32,17 @@ struct Cli {
 enum Task {
     /// Check that AGENTS.md matches the repository, without writing anything
     ///
-    /// Exits with 1 when it finds errors and with 2 when it cannot run. Suggestions do not
+    /// Also gives a readiness score from 0 to 100. Exits with 1 when it finds errors or the
+    /// score is below --min-score, and with 2 when it cannot run. Suggestions alone do not
     /// change the exit code.
     Check {
         /// Root of the repository to check
         #[arg(default_value = ".")]
         path: PathBuf,
+
+        /// Fail when the readiness score is lower than this
+        #[arg(long, value_name = "SCORE", value_parser = clap::value_parser!(u8).range(0..=100))]
+        min_score: Option<u8>,
     },
 }
 
@@ -64,7 +69,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     // The code for "cannot run" differs in `check`, where 1 means that it found errors.
     let (result, failure) = match &cli.task {
-        Some(Task::Check { path }) => (check(path), ExitCode::from(2)),
+        Some(Task::Check { path, min_score }) => (check(path, *min_score), ExitCode::from(2)),
         None => (
             write(&cli.write).map(|()| ExitCode::SUCCESS),
             ExitCode::FAILURE,
@@ -86,15 +91,21 @@ fn open(path: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
-fn check(path: &Path) -> Result<ExitCode> {
+fn check(path: &Path, min_score: Option<u8>) -> Result<ExitCode> {
     let root = open(path)?;
     let (repo, brief) = scan::scan(&root)?;
     for warning in &brief.warnings {
         eprintln!("warning: {warning}");
     }
     let findings = check::run(&repo, &brief)?;
-    print!("{}", check::report(&findings));
-    Ok(if check::has_errors(&findings) {
+    let score = check::Score::new(&brief, &findings);
+    print!("{}", check::report(&findings, score.as_ref(), min_score));
+    let too_low = match (&score, min_score) {
+        (Some(score), Some(minimum)) => score.value() < minimum,
+        (None, Some(_)) => bail!("there is no score to compare, because no project was recognized"),
+        _ => false,
+    };
+    Ok(if too_low || check::has_errors(&findings) {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

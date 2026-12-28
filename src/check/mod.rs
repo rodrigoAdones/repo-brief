@@ -5,6 +5,8 @@
 
 mod gaps;
 mod references;
+mod score;
+mod testing;
 
 use std::fmt::Write;
 use std::ops::Range;
@@ -14,6 +16,8 @@ use anyhow::Result;
 use crate::output::{self, AGENTS, CLAUDE};
 use crate::render;
 use crate::scan::{Brief, Repo};
+use score::Loss;
+pub use score::Score;
 
 /// Changed lines shown for an outdated block.
 const MAX_CHANGES: usize = 10;
@@ -31,6 +35,8 @@ pub struct Finding {
     place: Option<(&'static str, Option<usize>)>,
     message: String,
     details: Vec<String>,
+    /// What it takes from the score, if anything.
+    loss: Option<Loss>,
 }
 
 impl Finding {
@@ -40,11 +46,17 @@ impl Finding {
             place: None,
             message: message.into(),
             details: Vec::new(),
+            loss: None,
         }
     }
 
     fn at(mut self, file: &'static str, line: Option<usize>) -> Self {
         self.place = Some((file, line));
+        self
+    }
+
+    fn costs(mut self, loss: Loss) -> Self {
+        self.loss = Some(loss);
         self
     }
 }
@@ -57,7 +69,8 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
                 Level::Error,
                 "the file does not exist; run `repo-brief` to create it",
             )
-            .at(AGENTS, None),
+            .at(AGENTS, None)
+            .costs(Loss::Agents),
         ),
         Some(agents) => {
             let hand_written = match agents.block {
@@ -101,7 +114,8 @@ pub fn has_errors(findings: &[Finding]) -> bool {
     findings.iter().any(|finding| finding.level == Level::Error)
 }
 
-pub fn report(findings: &[Finding]) -> String {
+/// `minimum` only adds a note; the caller decides the exit code.
+pub fn report(findings: &[Finding], score: Option<&Score>, minimum: Option<u8>) -> String {
     let mut out = String::new();
     for finding in findings {
         match finding.place {
@@ -132,6 +146,12 @@ pub fn report(findings: &[Finding]) -> String {
         count(Level::Error, "error"),
         count(Level::Suggestion, "suggestion")
     );
+    if let Some(score) = score {
+        let _ = writeln!(out, "score: {score}");
+        if let Some(minimum) = minimum.filter(|minimum| score.value() < *minimum) {
+            let _ = writeln!(out, "the score is below the minimum of {minimum}");
+        }
+    }
     out
 }
 
@@ -162,7 +182,8 @@ fn outdated(current: &str, block: &str) -> Option<Finding> {
         Level::Error,
         "the generated block is out of date; run `repo-brief` to update it",
     )
-    .at(AGENTS, None);
+    .at(AGENTS, None)
+    .costs(Loss::Outdated);
     finding.details = details;
     Some(finding)
 }

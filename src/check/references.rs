@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use ignore::gitignore::Gitignore;
 use serde_json::Value;
 
+use super::score::Loss;
 use super::{Finding, Level, without};
 use crate::output::CLAUDE;
 use crate::scan::{Repo, SKIPPED, ancestors, is_safe, is_task_name, join, language};
@@ -58,7 +59,11 @@ pub fn check(repo: &Repo, file: &'static str, text: &str) -> Vec<Finding> {
         }
         for (level, message) in problems {
             if seen.insert((index, message.clone())) {
-                findings.push(Finding::new(level, message).at(file, Some(index + 1)));
+                let finding = Finding::new(level, message).at(file, Some(index + 1));
+                findings.push(match level {
+                    Level::Error => finding.costs(Loss::Outdated),
+                    Level::Suggestion => finding,
+                });
             }
         }
     }
