@@ -8,6 +8,12 @@ use super::{
     join, resolve,
 };
 
+/// Forgejo and Gitea use the format of GitHub Actions.
+const WORKFLOWS: &[&str] = &[
+    ".github/workflows/",
+    ".forgejo/workflows/",
+    ".gitea/workflows/",
+];
 const GITLAB: &str = ".gitlab-ci.yml";
 const CIRCLECI: &str = ".circleci/config.yml";
 /// CI often splits its tests in several commands. More than this stops being a summary.
@@ -39,7 +45,11 @@ pub fn files(repo: &Repo) -> Vec<String> {
                     file.as_str(),
                     GITLAB
                         | CIRCLECI
+                        | ".appveyor.yml"
+                        | ".drone.yml"
+                        | ".travis.yml"
                         | "Jenkinsfile"
+                        | "appveyor.yml"
                         | "azure-pipelines.yml"
                         | "bitbucket-pipelines.yml"
                 )
@@ -49,7 +59,9 @@ pub fn files(repo: &Repo) -> Vec<String> {
 }
 
 fn is_workflow(file: &str) -> bool {
-    file.strip_prefix(".github/workflows/")
+    WORKFLOWS
+        .iter()
+        .find_map(|dir| file.strip_prefix(dir))
         .is_some_and(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
 }
 
@@ -58,7 +70,7 @@ pub fn pull_request_checks(repo: &Repo, files: Vec<String>) -> Vec<String> {
     let checks: Vec<_> = files
         .iter()
         .filter(|file| {
-            !file.starts_with(".github/")
+            !is_workflow(file)
                 || repo.read("", file).is_some_and(|text| {
                     text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                         .any(|word| word == "pull_request")
