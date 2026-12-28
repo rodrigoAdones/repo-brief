@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Workflows of Forgejo and Gitea are read, and Travis, AppVeyor and Drone count as CI.
 - `repo-brief check` no longer reports a path as missing when the text says that it is gone, as the guidelines of Laravel Boost do.
 - `repo-brief check` finds a committed `.env.example` that `.gitignore` also covers.
+- Scripts that publish are no longer listed as a build, run or setup command because of their name. For example, `build-docker` is left out if it runs `docker buildx build --push`, directly or through another script. Some `AGENTS.md` files need an update.
 
 ## [0.3.0] - 2026-12-25
 

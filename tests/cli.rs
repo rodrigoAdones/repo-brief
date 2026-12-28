@@ -788,3 +788,53 @@ fn links_are_respected() {
     assert_eq!(run(dir.path(), &["--append"]).status.code(), Some(1));
     assert_eq!(read(outside.path(), "notes.md"), "keep");
 }
+
+#[test]
+fn scripts_that_publish_are_not_listed() {
+    let text = agents(&[
+        (
+            "package.json",
+            r#"{"scripts": {
+                "build": "vite build",
+                "build-docker": "docker buildx build -t me/app . --push",
+                "build-docker-local": "docker build -t me/app .",
+                "build-all": "npm run build && npm run build-docker",
+                "build-site": "vite build site",
+                "postbuild-site": "gh-pages -d dist",
+                "test:push": "vitest run push"
+            }}"#,
+        ),
+        (
+            "composer.json",
+            r#"{"scripts": {"build": ["@compile", "@ship"], "compile": "php build.php", "ship": "rsync -a dist/ me@host:/srv"}}"#,
+        ),
+        (
+            "Makefile",
+            "build: image\n\tgo build\ncompile:\n\tgo build\nimage:\n\t$(DOCKER) push app\n",
+        ),
+        (
+            "justfile",
+            "build: compile && (ship 'app')\n\ncompile:\n    cargo build\n\nship name:\n    cargo publish -p {{name}}\n",
+        ),
+    ]);
+    for listed in [
+        "npm run build`",
+        "npm run build-docker-local`",
+        "npm run test:push`",
+        "composer run compile`",
+        "make compile`",
+        "just compile`",
+    ] {
+        assert!(text.contains(listed), "{listed} is missing in {text}");
+    }
+    for left_out in [
+        "build-docker`",
+        "build-all",
+        "build-site",
+        "composer run build",
+        "make build",
+        "just build",
+    ] {
+        assert!(!text.contains(left_out), "{left_out} is in {text}");
+    }
+}

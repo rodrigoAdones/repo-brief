@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+use super::publish::Tasks;
 use super::{Command, Found, Purpose, Repo, framework, is_task_name, join, version};
 
 const FRAMEWORKS: &[(&str, &str)] = &[
@@ -25,6 +26,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     };
     let uses = |name: &str| constraint(name).is_some();
 
+    let tasks = tasks(&composer);
     let mut commands: Vec<_> = composer
         .get("scripts")
         .and_then(Value::as_object)
@@ -32,7 +34,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
         .flatten()
         .filter(|(name, _)| is_task_name(name))
         .filter_map(|(name, _)| {
-            let purpose = Purpose::from_task(name)?;
+            let purpose = tasks.purpose(name)?;
             Some(Command::new(purpose, format!("composer run {name}")))
         })
         .collect();
@@ -99,6 +101,29 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
             .collect(),
         commands,
     }))
+}
+
+/// A Composer script is a command or a list of them. `@name` runs another script.
+fn tasks(composer: &Value) -> Tasks {
+    let line = |line: &str| match line.strip_prefix('@') {
+        Some(rest) if rest.starts_with("php ") || rest.starts_with("composer ") => rest.to_owned(),
+        Some(rest) => format!("composer run {rest}"),
+        None => line.to_owned(),
+    };
+    let texts = composer
+        .get("scripts")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(name, body)| {
+            let lines: Vec<_> = match body {
+                Value::Array(lines) => lines.iter().filter_map(Value::as_str).map(line).collect(),
+                body => body.as_str().map(line).into_iter().collect(),
+            };
+            (name.clone(), lines.join("\n"))
+        })
+        .collect();
+    Tasks::new(&texts, &["composer"])
 }
 
 /// The PHP version from composer.json or, failing that, the minimum of the locked framework.
