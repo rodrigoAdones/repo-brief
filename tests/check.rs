@@ -61,7 +61,7 @@ fn a_fresh_file_passes() {
     let dir = repo(&[]);
     assert_eq!(
         check(dir.path()),
-        (0, "0 errors, 0 suggestions\n".to_owned())
+        (0, "0 errors, 0 suggestions\nscore: 100/100\n".to_owned())
     );
 }
 
@@ -91,6 +91,7 @@ fn an_outdated_block_fails_and_nothing_is_written() {
     - - Test: `npm run test`
     + - Test: `npm run test:unit`
 1 error, 0 suggestions
+score: 90/100 (-10 outdated instructions)
 "
     );
     let after = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
@@ -224,7 +225,8 @@ fn claude_file_is_checked_with_its_imports() {
     assert_eq!(code, 1);
     assert_eq!(
         report,
-        "CLAUDE.md:2: error: `docs/style.md` does not exist\n1 error, 0 suggestions\n"
+        "CLAUDE.md:2: error: `docs/style.md` does not exist\n1 error, 0 suggestions\n\
+         score: 90/100 (-10 outdated instructions)\n"
     );
 
     write(dir.path(), "CLAUDE.md", "Be brief.\n");
@@ -259,7 +261,13 @@ fn gaps_are_suggestions() {
             "{gap}: {report}"
         );
     }
-    assert!(report.ends_with("0 errors, 6 suggestions\n"));
+    assert!(
+        report.ends_with(
+            "0 errors, 6 suggestions\nscore: 30/100 (-25 tests, -15 linter, -15 CI, -5 lockfile, \
+             -5 language version, -5 .env.example)\n"
+        ),
+        "{report}"
+    );
 }
 
 #[test]
@@ -296,7 +304,66 @@ fn packages_share_the_files_of_the_root() {
         r#"{"dependencies": {"next": "16"}}"#,
     )]);
     let (_, report) = check(dir.path());
-    assert_eq!(report, "0 errors, 0 suggestions\n");
+    assert_eq!(report, "0 errors, 0 suggestions\nscore: 100/100\n");
+}
+
+#[test]
+fn each_problem_costs_points_once() {
+    let broken = "`src/a.ts`, `src/b.ts` and [c](c.md)";
+    let (_, report) = check_notes(&[], broken);
+    assert!(
+        report.ends_with("3 errors, 0 suggestions\nscore: 90/100 (-10 outdated instructions)\n"),
+        "{report}"
+    );
+
+    // A doubtful mention costs nothing.
+    let (_, report) = check_notes(&[], "`legacy/`");
+    assert!(report.ends_with("score: 100/100\n"), "{report}");
+
+    let dir = repo(&[]);
+    fs::remove_file(dir.path().join("AGENTS.md")).unwrap();
+    let (_, report) = check(dir.path());
+    assert!(
+        report.ends_with("score: 80/100 (-20 AGENTS.md)\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_score_below_the_minimum_fails() {
+    let dir = repo(&[
+        (".gitignore", ".env\n"),
+        ("src/api.ts", "fetch(process.env.API_URL)"),
+    ]);
+    let path = dir.path().to_str().unwrap();
+    assert_eq!(run(&["check", path]).status.code(), Some(0));
+    assert_eq!(
+        run(&["check", path, "--min-score", "95"]).status.code(),
+        Some(0)
+    );
+    let output = run(&["check", path, "--min-score", "96"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .ends_with("score: 95/100 (-5 .env.example)\nthe score is below the minimum of 96\n")
+    );
+    assert_eq!(
+        run(&["check", path, "--min-score", "101"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn an_unknown_project_has_no_score() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "README.md", "");
+    let path = dir.path().to_str().unwrap();
+    run(&[path]);
+    let (code, report) = check(dir.path());
+    assert_eq!((code, report.contains("score")), (0, false), "{report}");
+    let output = run(&["check", path, "--min-score", "50"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("there is no score"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Scope of v1
 
-repo-brief scans a repository and writes its `AGENTS.md`. With `--claude` it also sets up `CLAUDE.md`. Since 0.2.0, `repo-brief check` tells whether those files still match the repository. Nothing else.
+repo-brief scans a repository and writes its `AGENTS.md`. With `--claude` it also sets up `CLAUDE.md`. Since 0.2.0, `repo-brief check` tells whether those files still match the repository, and gives a readiness score. Nothing else.
 
 ## What it scans
 
@@ -55,11 +55,33 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 
 - A path passes if it exists relative to any directory, because text about a package often uses paths relative to it. Paths in `.gitignore`, usual output directories and names such as `your-page` are not checked.
 - `.env.example` is suggested only when the code reads a variable and `.gitignore` covers `.env`.
-- Exit codes: 0 without errors, 1 with errors, 2 when the check cannot run.
+- Exit codes: 0 without errors, 1 with errors or a score below `--min-score`, 2 when the check cannot run.
+
+## How the score works
+
+`check` starts at 100 and subtracts points for what it already reports. The last line says what was lost, so there is no hidden rule and the way to raise the score is always on screen.
+
+| What costs points | Points |
+| --- | --- |
+| No test command | 25 |
+| No `AGENTS.md` | 20 |
+| No linter | 15 |
+| No CI | 15 |
+| Outdated instructions: the generated block, or a link, path or script that is an error in the table above | 10 |
+| No lockfile | 5 |
+| No language version | 5 |
+| No `.env.example` | 5 |
+
+- **The weights are a judgment, not a measurement.** What lets an agent verify its own work takes 55 points, the instructions 30, and an environment that others can reproduce 15.
+- **Each row is all or nothing.** Ten broken links cost the same as one, and in a monorepo one package without a lockfile costs the 5 points.
+- **What does not apply costs nothing.** For example, a repository that reads no environment variables needs no `.env.example`. The score is not rescaled, so each row is always worth the same.
+- **Doubtful findings cost nothing**, and neither do an `AGENTS.md` without the generated block or a `CLAUDE.md` that does not import it.
+- **There is no score without a known project**, because most checks do not run. With `--min-score`, that exits with 2 instead of passing.
+- **It only fails when asked.** Without `--min-score`, the score does not change the exit code.
 
 ## Left for later
 
-- Readiness score, with a minimum that CI can enforce.
+- History of the score, and formats that other programs can read.
 - Comparing the variables in the code with those in `.env.example`.
 - Cursor rules and formats for other agents.
 - Refining the text with the user's own AI.
@@ -77,5 +99,6 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - A Python project with several scripts and no clear main one gets no run command.
 - `check` does not report file names without a directory, such as `config.ts`, because they are often generic.
 - `check` does not look for scripts when a `Makefile` or `justfile` includes other files or has pattern rules.
-- Cargo, Go, Gradle and Maven always have a test command, so `check` does not notice when a project has no tests.
+- Cargo, Go, Gradle and Maven always have a test command, so `check` does not notice when a project has no tests, and the score does not drop.
+- `check` does not suggest a linter for Java, Kotlin, .NET and the languages known only from CI, so lacking one costs no points there.
 - `check` reads only the `AGENTS.md` and `CLAUDE.md` of the root.

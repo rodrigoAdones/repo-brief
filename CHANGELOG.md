@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `repo-brief check` ends with a readiness score from 0 to 100 and says what costs points. With `--min-score`, it also fails when the score is lower than the given one.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

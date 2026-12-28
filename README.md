@@ -72,14 +72,23 @@ AGENTS.md: error: the generated block is out of date; run `repo-brief` to update
 AGENTS.md:31: error: `src/auth/login.ts` does not exist
 suggestion: no linter found; add a `lint` script to `package.json`, for example with ESLint
 2 errors, 1 suggestion
+score: 75/100 (-15 linter, -10 outdated instructions)
 ```
 
 - **Errors** are an `AGENTS.md` that is missing or out of date, and links, paths in code format and scripts, such as `npm run e2e`, that no longer exist. It reads the text you wrote in `AGENTS.md` and `CLAUDE.md`.
 - **Suggestions** never fail. They are mentions that may not be paths, and what the repository lacks: a test command, linter, CI, lockfile, language version or `.env.example`.
 
+The **score** says how ready the repository is for an agent. It starts at 100 and loses points for a missing test command (25), `AGENTS.md` (20), linter (15), CI (15), lockfile (5), language version (5) or `.env.example` (5), and for outdated instructions (10). [The scope](docs/v1-scope.md#how-the-score-works) explains the details.
+
+The score alone never fails. To require a minimum, use `--min-score`:
+
+```sh
+repo-brief check --min-score 80
+```
+
 If it reports a path that you mention on purpose, such as a deleted file, write it without code format.
 
-In GitHub Actions, pin the version, because a newer one can generate a different block:
+In GitHub Actions, pin the version, because a newer one can generate a different block or score:
 
 ```yaml
 - run: cargo install repo-brief --locked --version 0.3.0
