@@ -3,6 +3,7 @@
 //! An error makes CI fail, so it needs clear evidence. Anything that can be a matter of
 //! opinion, or a wrong guess, is a suggestion.
 
+mod env;
 mod gaps;
 mod references;
 mod score;
@@ -106,6 +107,7 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
         );
     }
     findings.extend(gaps::check(repo, brief));
+    findings.extend(env::undocumented(repo, brief));
     findings.sort_by_key(|finding| finding.level);
     Ok(findings)
 }

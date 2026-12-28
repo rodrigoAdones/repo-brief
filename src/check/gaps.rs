@@ -7,57 +7,14 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use toml::Table;
 
-use super::references::is_ignored;
+use super::env;
 use super::score::Loss;
 use super::testing::has_tests;
 use super::{Finding, Level};
-use crate::scan::{Brief, Purpose, Repo, ancestors, is_sample, join, project_dirs};
+use crate::scan::{Brief, Purpose, Repo, ancestors, join, project_dirs};
 
 /// Files that pin the version of any language.
 const VERSION_MANAGERS: &[&str] = &[".tool-versions", "mise.toml", ".mise.toml"];
-
-/// How each language reads an environment variable, up to its name.
-const ENV_READS: &[&str] = &[
-    "process.env.",
-    "process.env[",
-    "import.meta.env.",
-    "os.environ[",
-    "os.environ.get(",
-    "os.getenv(",
-    "env::var(",
-    "os.Getenv(",
-    "System.getenv(",
-    "Environment.GetEnvironmentVariable(",
-    " env(",
-    " getenv(",
-];
-/// Set by the system, the tools or the CI service, not by the person.
-const SYSTEM_VARIABLES: &[&str] = &[
-    "APPDATA",
-    "BASE_URL",
-    "CI",
-    "DEV",
-    "EDITOR",
-    "HOME",
-    "LANG",
-    "MODE",
-    "NODE_ENV",
-    "NO_COLOR",
-    "PATH",
-    "PROD",
-    "PWD",
-    "SHELL",
-    "SSR",
-    "TEMP",
-    "TERM",
-    "TMPDIR",
-    "USER",
-    "USERPROFILE",
-];
-const ENV_LANGUAGES: &[&str] = &[
-    "cjs", "cs", "go", "java", "js", "jsx", "kt", "mjs", "php", "py", "rs", "svelte", "ts", "tsx",
-    "vue",
-];
 
 pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     // Without a known project there is nothing to compare with.
@@ -117,7 +74,7 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     messages.extend(unlocked.map(|message| (Some(Loss::Lockfile), message)));
     let unpinned = unpinned.messages("does not say which version of the language it needs");
     messages.extend(unpinned.map(|message| (Some(Loss::Version), message)));
-    messages.extend(env_example(repo).map(|message| (Some(Loss::EnvExample), message)));
+    messages.extend(env::missing_example(repo).map(|message| (Some(Loss::EnvExample), message)));
     messages
         .into_iter()
         .map(|(loss, message)| {
@@ -365,93 +322,5 @@ fn go(repo: &Repo, dir: &str, unlocked: &mut Gaps) {
     };
     if text.lines().any(|line| line.starts_with("require")) && !repo.has(dir, "go.sum") {
         unlocked.add(join(dir, "go.mod"), "commit `go.sum`");
-    }
-}
-
-/// Only that the file is missing. Which variables it should have is not compared.
-fn env_example(repo: &Repo) -> Option<String> {
-    // Many programs read optional variables. Ignoring `.env` shows that people here create one.
-    if !is_ignored(repo, ".env") || repo.files.iter().any(|file| is_env_example(file)) {
-        return None;
-    }
-    repo.files.iter().find_map(|file| {
-        let (stem, extension) = file.rsplit_once('.')?;
-        if !ENV_LANGUAGES.contains(&extension) || !is_product_code(stem) {
-            return None;
-        }
-        let text = repo.read("", file)?;
-        // Rust keeps unit tests in the same file, after the code.
-        let code = text.split("#[cfg(test)]").next()?;
-        let variable = env_variable(code)?;
-        Some(format!(
-            "`{file}` reads the environment variable `{variable}`, but there is no \
-             `.env.example`; add one with the names of the variables and no secrets"
-        ))
-    })
-}
-
-fn is_env_example(file: &str) -> bool {
-    let name = file.rsplit('/').next().unwrap_or(file).to_lowercase();
-    // Symfony commits `.env` itself, with harmless defaults.
-    name == ".env"
-        || (name.split('.').any(|part| part == "env")
-            && ["example", "sample", "template", "dist"]
-                .iter()
-                .any(|word| name.contains(word)))
-}
-
-/// Tests, scripts and tool settings read variables that nobody has to set up.
-fn is_product_code(stem: &str) -> bool {
-    stem.split('/').all(|part| {
-        !part.starts_with('.')
-            && !is_sample(part)
-            && !matches!(part, "test" | "tests" | "__tests__" | "e2e" | "scripts")
-    }) && ![".test", ".spec", ".config", "_test"]
-        .iter()
-        .any(|suffix| stem.ends_with(suffix))
-}
-
-fn env_variable(text: &str) -> Option<&str> {
-    text.lines()
-        .filter(|line| !line.trim_start().starts_with(['/', '#', '*']))
-        .flat_map(|line| {
-            ENV_READS.iter().flat_map(move |read| {
-                line.match_indices(read)
-                    .map(move |(at, _)| line[at + read.len()..].trim_start_matches(['"', '\'']))
-            })
-        })
-        .filter_map(|rest| {
-            let end = rest
-                .find(|c: char| !c.is_ascii_uppercase() && !c.is_ascii_digit() && c != '_')
-                .unwrap_or(rest.len());
-            Some(&rest[..end]).filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
-        })
-        .find(|name| {
-            name.len() > 1 && !SYSTEM_VARIABLES.contains(name) && !name.starts_with("GITHUB_")
-        })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_environment_variables() {
-        assert_eq!(
-            env_variable("const a = process.env.API_KEY!"),
-            Some("API_KEY")
-        );
-        assert_eq!(env_variable("k = os.environ[\"DB_URL\"]"), Some("DB_URL"));
-        assert_eq!(env_variable("process.env.NODE_ENV"), None);
-        assert_eq!(env_variable("process.env.npm_x"), None);
-        assert_eq!(env_variable("// process.env.API_KEY"), None);
-    }
-
-    #[test]
-    fn recognizes_env_examples() {
-        assert!(is_env_example("apps/web/.env.local.example"));
-        assert!(is_env_example(".env.dist"));
-        assert!(is_env_example("example.env"));
-        assert!(!is_env_example(".env.production"));
     }
 }
