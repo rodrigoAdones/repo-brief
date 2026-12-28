@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+use super::publish::Tasks;
 use super::{Command, Found, Purpose, Repo, ancestors, framework, is_task_name, join, version};
 
 const FRAMEWORKS: &[(&str, &str)] = &[
@@ -18,6 +19,19 @@ const FRAMEWORKS: &[(&str, &str)] = &[
     ("express", "Express"),
     ("fastify", "Fastify"),
     ("electron", "Electron"),
+];
+
+/// The programs that run the scripts of package.json.
+const RUNNERS: &[&str] = &[
+    "bun",
+    "concurrently",
+    "node",
+    "npm",
+    "npm-run-all",
+    "pnpm",
+    "run-p",
+    "run-s",
+    "yarn",
 ];
 
 const LOCKFILES: &[(&str, &str)] = &[
@@ -41,12 +55,15 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     let inherited = ancestors(dir).find_map(|parent| manager(repo, parent));
     let manager = own.or(inherited).unwrap_or("npm");
 
+    let tasks = tasks(&package);
     let mut commands: Vec<_> = package
         .get("scripts")
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
-        .filter(|(name, body)| is_task_name(name) && !is_placeholder(body))
+        .filter(|(name, body)| {
+            is_task_name(name) && !is_placeholder(body) && !tasks.publishes(name)
+        })
         .filter_map(|(name, body)| {
             let serves_build = body
                 .as_str()
@@ -54,7 +71,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
             let purpose = if serves_build {
                 Purpose::RunBuild
             } else {
-                Purpose::from_task(name)?
+                tasks.purpose(name)?
             };
             Some(Command::new(purpose, format!("{manager} run {name}")))
         })
@@ -108,6 +125,22 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
             .collect(),
         commands,
     }))
+}
+
+/// Each script with the ones that npm runs before and after it, such as `postbuild`.
+fn tasks(package: &Value) -> Tasks {
+    let scripts = package.get("scripts").and_then(Value::as_object);
+    let text = |name: &str| scripts?.get(name)?.as_str();
+    let texts = scripts
+        .into_iter()
+        .flatten()
+        .map(|(name, _)| {
+            let parts = [format!("pre{name}"), name.clone(), format!("post{name}")];
+            let parts: Vec<_> = parts.iter().filter_map(|part| text(part)).collect();
+            (name.clone(), parts.join("\n"))
+        })
+        .collect();
+    Tasks::new(&texts, RUNNERS)
 }
 
 fn manager(repo: &Repo, dir: &str) -> Option<&'static str> {

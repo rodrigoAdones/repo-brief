@@ -13,6 +13,14 @@ It only reads files: no AI, no network, and it never runs anything from the repo
 
 A command is listed only when there is evidence that the project uses it. For example, clippy appears if CI runs it or it has a config file. Deploy and publish scripts are left out, and so are the ones that keep waiting, such as `test:watch`.
 
+### How it leaves out what publishes
+
+An agent runs what `AGENTS.md` calls "Build", so the name of a script is not enough. repo-brief also reads its text in `package.json`, `composer.json`, `Makefile` and `justfile`, and leaves it out if it publishes, deploys or uploads: for example `docker buildx build --push`, `npm publish`, `wrangler deploy` or `aws s3 sync dist s3://site`.
+
+- **It follows calls**: to other scripts of the same file, to `prebuild` and `postbuild`, and to the dependencies of a target.
+- **When in doubt, it leaves the script out**, because a missing command costs less than an unexpected release. What stays local is kept, such as `--dry-run`, `dotnet publish` or `prisma db push`.
+- **A test, linter, formatter or type checker** is left out only for what its text does, not for a name such as `test:push`.
+
 ### How it reads CI
 
 It reads the workflows of GitHub Actions that run on pull requests, with the local ones they call, `.gitlab-ci.yml` and `.circleci/config.yml`.
@@ -97,6 +105,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - Unity projects are recognized only as C#, because their solution is usually not in the repository.
 - If a project has both Gradle and Maven, only Gradle is reported.
 - The purpose of a script is guessed from its name, except `next start`, which runs the production build.
+- A script that publishes is not detected when the command is inside another file with a neutral name, such as `./build.sh`, in another package or in a file that a `Makefile` includes, or when a variable holds it.
 - A Python project with several scripts and no clear main one gets no run command.
 - `check` does not report file names without a directory, such as `config.ts`, because they are often generic.
 - `check` does not look for scripts when a `Makefile` or `justfile` includes other files or has pattern rules.

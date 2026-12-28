@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `repo-brief check` looks for the tests themselves, and not only for a command that runs them. A Rust, Go or Java project without tests now gets a suggestion.
 
+### Fixed
+
+- Scripts that publish are no longer listed as a build, run or setup command because of their name. For example, `build-docker` is left out if it runs `docker buildx build --push`, directly or through another script. Some `AGENTS.md` files need an update.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
