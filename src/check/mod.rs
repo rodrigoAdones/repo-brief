@@ -6,6 +6,7 @@
 mod gaps;
 mod references;
 mod score;
+mod testing;
 
 use std::fmt::Write;
 use std::ops::Range;

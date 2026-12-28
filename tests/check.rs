@@ -19,6 +19,7 @@ fn repo(files: &[(&str, &str)]) -> TempDir {
     write(dir.path(), "package-lock.json", "{}");
     write(dir.path(), ".github/workflows/ci.yml", CI);
     write(dir.path(), "src/index.ts", "");
+    write(dir.path(), "src/index.test.ts", "test('a', () => {});\n");
     for (path, text) in files {
         write(dir.path(), path, text);
     }
@@ -249,7 +250,7 @@ fn gaps_are_suggestions() {
     let (code, report) = check(dir.path());
     assert_eq!(code, 0);
     for gap in [
-        "no test command found; add a `test` script",
+        "no tests found; write some, and add a `test` script",
         "no linter found; add a `lint` script",
         "no CI found",
         "`package.json` has no lockfile",
@@ -327,6 +328,64 @@ fn each_problem_costs_points_once() {
         report.ends_with("score: 80/100 (-20 AGENTS.md)\n"),
         "{report}"
     );
+}
+
+#[test]
+fn tests_must_exist_and_not_only_their_command() {
+    let cargo = "[package]\nname = \"x\"\n";
+    let source = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {}\n}\n";
+    for (files, message, loses) in [
+        // `cargo test` always works.
+        (
+            vec![("Cargo.toml", cargo), ("src/lib.rs", "")],
+            "suggestion: no tests found; write some, so",
+            true,
+        ),
+        (
+            vec![("Cargo.toml", cargo), ("src/lib.rs", source)],
+            "",
+            false,
+        ),
+        // A command without tests.
+        (
+            vec![("package.json", PACKAGE), ("a.js", "")],
+            "suggestion: no tests found; write some, so",
+            true,
+        ),
+        // Tests without a command.
+        (
+            vec![
+                ("package.json", r#"{"scripts": {"lint": "eslint ."}}"#),
+                ("a.test.js", "it('a', () => {})"),
+            ],
+            "suggestion: there are tests, but no command for them; add a `test` script",
+            false,
+        ),
+        // The tests of other languages are not read, so the command decides.
+        (
+            vec![("Makefile", "test:\n\t./run\n"), ("main.c", "")],
+            "",
+            false,
+        ),
+        (
+            vec![("Makefile", "build:\n\tcc main.c\n"), ("main.c", "")],
+            "suggestion: no test command found",
+            true,
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        for (path, text) in &files {
+            write(dir.path(), path, text);
+        }
+        let (_, report) = check(dir.path());
+        assert!(report.contains(message), "{files:?}: {report}");
+        assert_eq!(report.contains("-25 tests"), loses, "{files:?}: {report}");
+        if message.is_empty() {
+            for problem in ["no tests", "no test command", "there are tests"] {
+                assert!(!report.contains(problem), "{files:?}: {report}");
+            }
+        }
+    }
 }
 
 #[test]

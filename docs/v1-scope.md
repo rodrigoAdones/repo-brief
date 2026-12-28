@@ -55,6 +55,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 
 - A path passes if it exists relative to any directory, because text about a package often uses paths relative to it. Paths in `.gitignore`, usual output directories and names such as `your-page` are not checked.
 - `.env.example` is suggested only when the code reads a variable and `.gitignore` covers `.env`.
+- Tests count when their code exists, such as a function with `#[test]` or a call to `it(` in `cart.test.ts`. A command is not enough, because `cargo test` or `go test` succeed without any test. Empty files and commented tests do not count.
 - Exit codes: 0 without errors, 1 with errors or a score below `--min-score`, 2 when the check cannot run.
 
 ## How the score works
@@ -63,7 +64,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 
 | What costs points | Points |
 | --- | --- |
-| No test command | 25 |
+| No tests | 25 |
 | No `AGENTS.md` | 20 |
 | No linter | 15 |
 | No CI | 15 |
@@ -75,7 +76,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - **The weights are a judgment, not a measurement.** What lets an agent verify its own work takes 55 points, the instructions 30, and an environment that others can reproduce 15.
 - **Each row is all or nothing.** Ten broken links cost the same as one, and in a monorepo one package without a lockfile costs the 5 points.
 - **What does not apply costs nothing.** For example, a repository that reads no environment variables needs no `.env.example`. The score is not rescaled, so each row is always worth the same.
-- **Doubtful findings cost nothing**, and neither do an `AGENTS.md` without the generated block or a `CLAUDE.md` that does not import it.
+- **Doubtful findings cost nothing**, and neither do tests without a command, an `AGENTS.md` without the generated block or a `CLAUDE.md` that does not import it.
 - **There is no score without a known project**, because most checks do not run. With `--min-score`, that exits with 2 instead of passing.
 - **It only fails when asked.** Without `--min-score`, the score does not change the exit code.
 
@@ -99,6 +100,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - A Python project with several scripts and no clear main one gets no run command.
 - `check` does not report file names without a directory, such as `config.ts`, because they are often generic.
 - `check` does not look for scripts when a `Makefile` or `justfile` includes other files or has pattern rules.
-- Cargo, Go, Gradle and Maven always have a test command, so `check` does not notice when a project has no tests, and the score does not drop.
+- `check` does not find the tests of C, C++ and the languages it does not list. There, a test command counts as having tests.
+- One test is enough for `check`: it does not measure coverage, nor whether every package of a monorepo has tests. Rust examples in documentation are not counted.
 - `check` does not suggest a linter for Java, Kotlin, .NET and the languages known only from CI, so lacking one costs no points there.
 - `check` reads only the `AGENTS.md` and `CLAUDE.md` of the root.

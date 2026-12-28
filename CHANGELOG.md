@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `repo-brief check` ends with a readiness score from 0 to 100 and says what costs points. With `--min-score`, it also fails when the score is lower than the given one.
 
+### Changed
+
+- `repo-brief check` looks for the tests themselves, and not only for a command that runs them. A Rust, Go or Java project without tests now gets a suggestion.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
