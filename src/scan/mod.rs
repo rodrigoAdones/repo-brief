@@ -28,6 +28,7 @@ pub const SKIPPED: &[&str] = &[
     "node_modules",
     "target",
     "vendor",
+    "vendor-bin", // Tools of composer-bin-plugin, each with its own composer.json.
     "venv",
 ];
 /// Directories whose manifests are sample data, not projects to work on.
@@ -158,7 +159,8 @@ impl Purpose {
         if matches!(name, "type-check" | "check-types" | "type:check") {
             return Some(Purpose::Typecheck);
         }
-        match parts.next()? {
+        let first = parts.next()?;
+        match first {
             "setup" | "bootstrap" => Some(Purpose::Setup),
             "build" | "compile" | "prod" | "production" => Some(Purpose::Build),
             "dev" | "develop" | "development" | "serve" => Some(Purpose::Develop),
@@ -167,6 +169,9 @@ impl Purpose {
             "lint" | "check" => Some(Purpose::Lint),
             "format" | "fmt" => Some(Purpose::Format),
             "typecheck" | "tsc" | "phpstan" | "stan" => Some(Purpose::Typecheck),
+            "eslint" | "phpcs" => Some(Purpose::Lint),
+            // `js-lint` and `css-lint`
+            _ if parts.next_back() == Some("lint") => Some(Purpose::Lint),
             _ => None,
         }
     }
@@ -289,7 +294,7 @@ pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
             let mut commands = found.commands;
             commands.sort();
             commands.dedup();
-            commands.truncate(MAX_COMMANDS);
+            shorten(&mut commands);
             if commands.is_empty() {
                 continue;
             }
@@ -314,6 +319,16 @@ pub fn scan(root: &Path) -> Result<(Repo<'_>, Brief)> {
         })
         .collect();
     Ok((repo, brief))
+}
+
+/// Leaves out the last commands of the purpose that has most, so that twenty builds cannot
+/// hide the only linter.
+fn shorten(commands: &mut Vec<Command>) {
+    while commands.len() > MAX_COMMANDS {
+        let count = |purpose| commands.iter().filter(|c| c.purpose == purpose).count();
+        let last_of_most = (0..commands.len()).max_by_key(|at| count(commands[*at].purpose));
+        commands.remove(last_of_most.expect("there are commands"));
+    }
 }
 
 fn list_files(root: &Path, warnings: &mut Vec<String>) -> BTreeSet<String> {
@@ -614,6 +629,8 @@ mod tests {
         assert_eq!(Purpose::from_task("test:ui"), None);
         assert_eq!(Purpose::from_task("deploy"), None);
         assert_eq!(Purpose::from_task("prebuild"), None);
+        assert_eq!(Purpose::from_task("js-lint"), Some(Purpose::Lint));
+        assert_eq!(Purpose::from_task("fix:lint:js"), None);
     }
 
     #[test]
