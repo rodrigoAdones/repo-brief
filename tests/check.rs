@@ -283,6 +283,91 @@ fn gaps_are_suggestions() {
 }
 
 #[test]
+fn finds_variables_that_the_example_does_not_mention() {
+    let dir = repo(&[
+        (".env.example", "API_URL=\n# API_KEY=\n"),
+        (".env.development", "VITE_THEME=dark\n"),
+        (
+            "src/api.ts",
+            "const key = process.env.API_KEY;\n\
+             fetch(process.env.API_URL, process.env.PAY_KEY);\n\
+             listen(process.env.PORT || 3000);\n\
+             paint(import.meta.env.VITE_THEME);\n",
+        ),
+        ("src/api.test.ts", "test('a', () => process.env.TEST_KEY);"),
+    ]);
+    assert_eq!(
+        check(dir.path()),
+        (
+            0,
+            "suggestion: the code reads 1 environment variable that `.env.example` does not \
+             mention; add the name, without secrets\n    PAY_KEY in src/api.ts:2\n\
+             0 errors, 1 suggestion\nscore: 100/100\n"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn reads_an_example_that_gitignore_covers() {
+    let (_, report) = check(
+        repo(&[
+            (".gitignore", ".env*\n"),
+            (".env.example", "API_URL=\n"),
+            ("src/pay.ts", "f(process.env.API_URL, process.env.PAY_KEY)"),
+        ])
+        .path(),
+    );
+    assert!(report.contains("reads 1 environment variable "), "{report}");
+    assert!(report.contains("PAY_KEY in src/pay.ts:1"), "{report}");
+}
+
+#[test]
+fn an_example_covers_only_its_directory() {
+    let read = "f(process.env.PAY_KEY)";
+    let (_, report) = check(
+        repo(&[
+            ("apps/web/.env.example", "API_URL=\n"),
+            ("apps/web/pay.ts", read),
+            ("apps/api/pay.ts", "f(process.env.DB_KEY)"),
+        ])
+        .path(),
+    );
+    assert!(
+        report.contains("that `apps/web/.env.example` does not mention"),
+        "{report}"
+    );
+    assert!(report.contains("PAY_KEY in apps/web/pay.ts:1"), "{report}");
+    assert!(!report.contains("DB_KEY"), "{report}");
+
+    // The example of a sample is not the one of the project.
+    let (_, report) = check(
+        repo(&[
+            ("examples/a/.env.example", "API_URL=\n"),
+            ("src/pay.ts", read),
+        ])
+        .path(),
+    );
+    assert!(!report.contains("PAY_KEY"), "{report}");
+}
+
+#[test]
+fn a_new_laravel_config_is_not_reported() {
+    let (_, report) = check(
+        repo(&[
+            (".env.example", "APP_KEY=\n"),
+            (
+                "config/services.php",
+                "<?php return [env('AWS_URL'), env('PAY_KEY')];",
+            ),
+        ])
+        .path(),
+    );
+    assert!(report.contains("reads 1 environment variable "), "{report}");
+    assert!(report.contains("PAY_KEY in config/services.php:1"));
+}
+
+#[test]
 fn finds_gaps_in_other_languages() {
     for (files, gaps) in [
         (
