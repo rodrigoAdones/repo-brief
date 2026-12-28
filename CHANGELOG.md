@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 ### Added
 
 - `repo-brief check` ends with a readiness score from 0 to 100 and says what costs points. With `--min-score`, it also fails when the score is lower than the given one.
@@ -60,7 +62,8 @@ First version.
 - `--claude` to make `CLAUDE.md` import `AGENTS.md`.
 - `--dry-run` to print the result without writing it.
 
-[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/rodrigoAdones/repo-brief/releases/tag/v0.1.0
