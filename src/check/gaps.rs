@@ -8,6 +8,7 @@ use serde_json::Value;
 use toml::Table;
 
 use super::env;
+use super::references::is_ignored;
 use super::score::Loss;
 use super::testing::has_tests;
 use super::{Finding, Level};
@@ -15,6 +16,29 @@ use crate::scan::{Brief, Purpose, Repo, ancestors, join, project_dirs};
 
 /// Files that pin the version of any language.
 const VERSION_MANAGERS: &[&str] = &[".tool-versions", "mise.toml", ".mise.toml"];
+
+const PHP_ANALYZERS: &[&str] = &[
+    "phpstan.neon",
+    "phpstan.neon.dist",
+    "phpstan.dist.neon",
+    "psalm.xml",
+    "psalm.xml.dist",
+];
+const NODE_LINTERS: &[&str] = &[
+    "eslint.config.js",
+    "eslint.config.mjs",
+    "eslint.config.cjs",
+    "eslint.config.ts",
+    ".eslintrc.js",
+    ".eslintrc.cjs",
+    ".eslintrc.json",
+    ".eslintrc.yml",
+    ".eslintrc.yaml",
+    ".eslintrc",
+    "biome.json",
+    "biome.jsonc",
+    ".oxlintrc.json",
+];
 
 pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     // Without a known project there is nothing to compare with.
@@ -46,12 +70,7 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
         }
         (Some(true) | None, None) => {}
     }
-    // Languages without advice are those whose linters the scan does not know.
-    if !brief.has(Purpose::Lint)
-        && let Some(advice) = kinds.iter().find_map(|kind| lint_advice(kind))
-    {
-        messages.push((Some(Loss::Linter), format!("no linter found; {advice}")));
-    }
+    messages.extend(linter(repo, brief));
     if brief.ci.is_empty() {
         messages.push((
             Some(Loss::Ci),
@@ -63,17 +82,38 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
 
     let mut unlocked = Gaps::default();
     let mut unpinned = Gaps::default();
+    // A C# repository can have a package.json only for its browser tests.
+    let minor_node = is_minor(brief, "Node.js");
+    let mut minor_unlocked = Gaps::default();
+    let mut minor_unpinned = Gaps::default();
     for dir in project_dirs(&repo.files) {
-        node(repo, &dir, &mut unlocked, &mut unpinned);
+        node(
+            repo,
+            &dir,
+            if minor_node {
+                &mut minor_unlocked
+            } else {
+                &mut unlocked
+            },
+            if minor_node {
+                &mut minor_unpinned
+            } else {
+                &mut unpinned
+            },
+        );
         python(repo, &dir, &mut unlocked, &mut unpinned);
         rust(repo, &dir, &mut unlocked, &mut unpinned);
         php(repo, &dir, &mut unlocked, &mut unpinned);
         go(repo, &dir, &mut unlocked);
     }
-    let unlocked = unlocked.messages("has no lockfile");
-    messages.extend(unlocked.map(|message| (Some(Loss::Lockfile), message)));
-    let unpinned = unpinned.messages("does not say which version of the language it needs");
-    messages.extend(unpinned.map(|message| (Some(Loss::Version), message)));
+    for (gaps, loss) in [(unlocked, Some(Loss::Lockfile)), (minor_unlocked, None)] {
+        let gaps = gaps.messages("has no lockfile");
+        messages.extend(gaps.map(|message| (loss, message)));
+    }
+    for (gaps, loss) in [(unpinned, Some(Loss::Version)), (minor_unpinned, None)] {
+        let gaps = gaps.messages("does not say which version of the language it needs");
+        messages.extend(gaps.map(|message| (loss, message)));
+    }
     messages.extend(env::missing_example(repo).map(|message| (Some(Loss::EnvExample), message)));
     messages
         .into_iter()
@@ -100,6 +140,74 @@ fn test_advice(kinds: &[&str]) -> &'static str {
         }
     }
     "add a `test` target"
+}
+
+/// The languages of the kinds of project that have advice about linters.
+fn languages_of(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "Rust" => &["Rust"],
+        "Node.js" => &["TypeScript", "JavaScript", "Vue", "Svelte"],
+        "Python" => &["Python"],
+        "PHP" => &["PHP"],
+        "Go" => &["Go"],
+        _ => &[],
+    }
+}
+
+/// The most used language, without the ones that only go along with another.
+fn main_language(brief: &Brief) -> Option<&str> {
+    brief
+        .languages
+        .iter()
+        .map(String::as_str)
+        .find(|name| !matches!(*name, "CSS" | "HTML" | "SQL" | "Shell"))
+}
+
+/// Whether the repository is about other languages, and this one is only in a few files.
+fn is_minor(brief: &Brief, kind: &str) -> bool {
+    main_language(brief).is_some()
+        && !languages_of(kind)
+            .iter()
+            .any(|name| brief.languages.iter().any(|used| used == name))
+}
+
+fn linter(repo: &Repo, brief: &Brief) -> Option<(Option<Loss>, String)> {
+    if brief.has(Purpose::Lint) {
+        return None;
+    }
+    let mut kinds: Vec<_> = brief
+        .projects
+        .iter()
+        .map(|project| project.kind)
+        .filter(|kind| lint_advice(kind).is_some() && !is_minor(brief, kind))
+        .collect();
+    // PHPStan and Psalm find more than a linter does.
+    if kinds.contains(&"PHP") && has_file(repo, PHP_ANALYZERS) {
+        return None;
+    }
+    let is_main =
+        |kind: &str| main_language(brief).is_none_or(|main| languages_of(kind).contains(&main));
+    kinds.sort_by_key(|kind| !is_main(kind));
+    let kind = kinds.first()?;
+    let advice = lint_advice(kind)?;
+    if kinds.contains(&"Node.js") && has_file(repo, NODE_LINTERS) {
+        return Some((
+            None,
+            "there is a linter, but no command for it; add a `lint` script to `package.json`"
+                .to_owned(),
+        ));
+    }
+    // The scan does not know the linters of Java or C#. Lacking one costs nothing there, and
+    // some JavaScript next to them does not change that.
+    let loss = is_main(kind).then_some(Loss::Linter);
+    Some((loss, format!("no linter found; {advice}")))
+}
+
+/// Whether a project has a file with one of these names.
+fn has_file(repo: &Repo, names: &[&'static str]) -> bool {
+    project_dirs(&repo.files)
+        .iter()
+        .any(|dir| repo.first(dir, names).is_some())
 }
 
 fn lint_advice(kind: &str) -> Option<&'static str> {
@@ -172,7 +280,12 @@ fn node(repo: &Repo, dir: &str, unlocked: &mut Gaps, unpinned: &mut Gaps) {
         "bun.lock",
         "bun.lockb",
     ];
-    if !has_above(repo, dir, &locks) {
+    // Applications install exact versions. A library can leave them out on purpose: `files`
+    // says what it publishes, and .gitignore that the lockfile is not forgotten.
+    let is_library = package.get("files").is_some()
+        && package.get("private").and_then(Value::as_bool) != Some(true)
+        && locks.iter().any(|lock| is_ignored(repo, &join(dir, lock)));
+    if !is_library && !has_above(repo, dir, &locks) {
         unlocked.add(
             join(dir, "package.json"),
             "commit the one that your package manager creates",
@@ -297,7 +410,12 @@ fn php(repo: &Repo, dir: &str, unlocked: &mut Gaps, unpinned: &mut Gaps) {
         return;
     };
     // Libraries are tested against a range of versions, so they usually have no lockfile.
-    let is_library = composer.get("type").and_then(Value::as_str) == Some("library");
+    // Composer takes a package without a type as a library, but many applications do not set
+    // it. Ignoring the lockfile tells them apart.
+    let is_library = match composer.get("type").and_then(Value::as_str) {
+        Some(kind) => kind == "library",
+        None => is_ignored(repo, &join(dir, "composer.lock")),
+    };
     let has_packages = ["require", "require-dev"].iter().any(|section| {
         composer
             .get(section)

@@ -53,8 +53,11 @@ pub fn check(repo: &Repo, file: &'static str, text: &str) -> Vec<Finding> {
             if file == CLAUDE {
                 problems.extend(imports(&rest).filter_map(|path| broken_link(repo, path)));
             }
-            for span in spans {
-                problems.extend(commands(repo, &scripts, span));
+            // "Middleware is no longer in `app/Http/Kernel.php`" is right about a missing file.
+            if !says_it_is_gone(line) {
+                for span in spans {
+                    problems.extend(commands(repo, &scripts, span));
+                }
             }
         }
         for (level, message) in problems {
@@ -68,6 +71,19 @@ pub fn check(repo: &Repo, file: &'static str, text: &str) -> Vec<Finding> {
         }
     }
     findings
+}
+
+fn says_it_is_gone(line: &str) -> bool {
+    let line = line.to_lowercase();
+    [
+        "no longer",
+        "does not exist",
+        "doesn't exist",
+        "do not exist",
+        "don't exist",
+    ]
+    .iter()
+    .any(|words| line.contains(words))
 }
 
 type Problem = (Level, String);

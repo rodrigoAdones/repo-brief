@@ -91,9 +91,13 @@ If it reports a path that you mention on purpose, such as a deleted file, write 
 In GitHub Actions, pin the version, because a newer one can generate a different block or score:
 
 ```yaml
-- run: cargo install repo-brief --locked --version 0.3.0
-- run: repo-brief check
+- name: Check AGENTS.md
+  run: |
+    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/v0.3.0/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
+    "$RUNNER_TEMP/repo-brief" check
 ```
+
+Put it after `actions/checkout`. The file is for x64 Linux runners, such as `ubuntu-latest`. On macOS or ARM64 Linux, use the name of that file from [Install](#install).
 
 The exit code is 2 when the check cannot run, for example because the markers are damaged.
 

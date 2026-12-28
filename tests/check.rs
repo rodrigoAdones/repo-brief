@@ -201,6 +201,17 @@ fn correct_and_unrelated_mentions_pass() {
 }
 
 #[test]
+fn text_can_say_that_something_is_gone() {
+    for notes in [
+        "Middleware is no longer registered in `src/Kernel.ts`.",
+        "`src/old.ts` does not exist anymore; use `src/index.ts`.",
+    ] {
+        let (code, report) = check_notes(&[], notes);
+        assert_eq!(code, 0, "{notes}: {report}");
+    }
+}
+
+#[test]
 fn doubtful_mentions_do_not_fail() {
     for notes in [
         "`legacy/`",
@@ -295,6 +306,20 @@ fn finds_variables_that_the_example_does_not_mention() {
                 .to_owned()
         )
     );
+}
+
+#[test]
+fn reads_an_example_that_gitignore_covers() {
+    let (_, report) = check(
+        repo(&[
+            (".gitignore", ".env*\n"),
+            (".env.example", "API_URL=\n"),
+            ("src/pay.ts", "f(process.env.API_URL, process.env.PAY_KEY)"),
+        ])
+        .path(),
+    );
+    assert!(report.contains("reads 1 environment variable "), "{report}");
+    assert!(report.contains("PAY_KEY in src/pay.ts:1"), "{report}");
 }
 
 #[test]
@@ -507,4 +532,107 @@ fn a_directory_called_check_can_still_be_scanned() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(dir.path().join("check/AGENTS.md").exists());
+}
+
+/// The last line of the report of a repository that has only these files.
+fn score(files: &[(&str, &str)]) -> String {
+    let dir = TempDir::new().unwrap();
+    for (path, text) in files {
+        write(dir.path(), path, text);
+    }
+    let (_, report) = check(dir.path());
+    report.lines().last().unwrap().to_owned()
+}
+
+#[test]
+fn many_scripts_do_not_hide_the_linter() {
+    let mut scripts: Vec<_> = (0..20).map(|n| format!(r#""test:{n}": "x""#)).collect();
+    scripts.push(r#""lint": "eslint .""#.to_owned());
+    let package = format!(r#"{{"scripts": {{{}}}}}"#, scripts.join(","));
+    let score = score(&[("package.json", &package), ("a.js", "")]);
+    assert!(!score.contains("linter"), "{score}");
+}
+
+#[test]
+fn recognizes_linters_without_a_lint_script() {
+    for files in [
+        [
+            ("package.json", r#"{"scripts": {"js-lint": "x"}}"#),
+            ("a.js", ""),
+        ],
+        [("package.json", "{}"), (".eslintrc.json", "{}")],
+        [("composer.json", "{}"), ("phpstan.neon.dist", "")],
+        [("composer.json", "{}"), ("psalm.xml", "")],
+    ] {
+        let score = score(&files);
+        assert!(!score.contains("linter"), "{files:?}: {score}");
+    }
+    let score = score(&[("composer.json", "{}"), ("a.php", "")]);
+    assert!(score.contains("-15 linter"), "{score}");
+}
+
+#[test]
+fn a_few_files_in_another_language_cost_nothing() {
+    let package = ("e2e/package.json", r#"{"devDependencies": {"x": "1"}}"#);
+    let java: Vec<_> = (0..40).map(|n| format!("src/A{n}.java")).collect();
+    let mut files = vec![package, ("pom.xml", ""), ("e2e/a.js", "")];
+    files.extend(java.iter().map(|path| (path.as_str(), "")));
+    assert_eq!(
+        score(&files),
+        "score: 40/100 (-25 tests, -20 AGENTS.md, -15 CI)"
+    );
+
+    // With more JavaScript its own gaps count, but the linters of Java are still unknown.
+    let scripts: Vec<_> = (0..10).map(|n| format!("e2e/{n}.js")).collect();
+    files.extend(scripts.iter().map(|path| (path.as_str(), "")));
+    assert_eq!(
+        score(&files),
+        "score: 30/100 (-25 tests, -20 AGENTS.md, -15 CI, -5 lockfile, -5 language version)"
+    );
+}
+
+#[test]
+fn libraries_can_ignore_their_lockfile() {
+    let library = r#"{"files": ["lib"], "dependencies": {"x": "1"}}"#;
+    let application = r#"{"dependencies": {"x": "1"}}"#;
+    let composer = r#"{"require": {"slim/slim": "4"}}"#;
+    let node = (".gitignore", "package-lock.json\n");
+    let php = (".gitignore", "composer.lock\n");
+    for (files, costs) in [
+        (vec![("package.json", library), node], false),
+        (vec![("package.json", library)], true),
+        (vec![("package.json", application), node], true),
+        (vec![("composer.json", composer), php], false),
+        (vec![("composer.json", composer)], true),
+    ] {
+        let score = score(&files);
+        assert_eq!(score.contains("lockfile"), costs, "{files:?}: {score}");
+    }
+}
+
+#[test]
+fn finds_ci_of_other_services() {
+    for path in [
+        ".forgejo/workflows/test.yml",
+        ".gitea/workflows/test.yaml",
+        ".travis.yml",
+        "appveyor.yml",
+        "azure-pipelines.yml",
+        "Jenkinsfile",
+    ] {
+        let score = score(&[("composer.json", "{}"), (path, "on: pull_request\n")]);
+        assert!(!score.contains("-15 CI"), "{path}: {score}");
+    }
+}
+
+#[test]
+fn an_ignored_env_example_counts() {
+    let files = [
+        ("package.json", "{}"),
+        ("a.js", "x(process.env.API_KEY)"),
+        (".gitignore", ".env*\n"),
+        (".env.example", "API_KEY=\n"),
+    ];
+    assert!(!score(&files).contains(".env.example"));
+    assert!(score(&files[..3]).contains(".env.example"));
 }

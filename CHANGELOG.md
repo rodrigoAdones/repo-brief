@@ -13,6 +13,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `repo-brief check` looks for the tests themselves, and not only for a command that runs them. A Rust, Go or Java project without tests now gets a suggestion.
 - The suggestion to add `.env.example` no longer takes a constant, as in `os.getenv(NAME)`, for the name of a variable, and also looks at Prisma schemas.
+- `repo-brief check` accepts PHPStan and Psalm as linters for PHP, a linter that is configured but has no script, and libraries that keep their lockfile in `.gitignore`.
+- The tools in `vendor-bin/`, from composer-bin-plugin, are no longer listed as projects.
+
+### Fixed
+
+- Projects with more than 12 commands lost the last ones, often the linter and the type checker. Now each purpose keeps at least one. Their `AGENTS.md` needs an update.
+- Scripts such as `js-lint`, `css-lint`, `eslint` and `phpcs` are recognized as linters.
+- Workflows of Forgejo and Gitea are read, and Travis, AppVeyor and Drone count as CI.
+- `repo-brief check` no longer reports a path as missing when the text says that it is gone, as the guidelines of Laravel Boost do.
+- `repo-brief check` finds a committed `.env.example` that `.gitignore` also covers.
 
 ## [0.3.0] - 2026-12-25
 

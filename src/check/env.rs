@@ -3,11 +3,13 @@
 //! It reads text, not syntax trees, so when in doubt it stays silent.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 
 use super::references::is_ignored;
 use super::{Finding, Level};
 use crate::scan::{Brief, Repo, ancestors, is_sample};
 
+const EXAMPLE: &str = ".env.example";
 /// Variables shown for each `.env.example`.
 const MAX_VARIABLES: usize = 10;
 
@@ -114,7 +116,10 @@ const LANGUAGES: &[&str] = &[
 /// Suggests the file when there is none.
 pub fn missing_example(repo: &Repo) -> Option<String> {
     // Many programs read optional variables. Ignoring `.env` shows that people here create one.
-    if !is_ignored(repo, ".env") || repo.files.iter().any(|file| is_example(file)) {
+    if !is_ignored(repo, ".env")
+        || repo.files.iter().any(|file| is_example(file))
+        || has_unscanned_example(repo)
+    {
         return None;
     }
     repo.files.iter().find_map(|file| {
@@ -136,9 +141,15 @@ pub fn undocumented(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     // The nearest one above a file covers it. Those of samples and tests cover nothing else.
     let mut examples: BTreeMap<&str, &str> = BTreeMap::new();
     let mut mentioned = BTreeSet::new();
-    for file in repo.files.iter().filter(|file| is_env_file(file)) {
+    let scanned = repo.files.iter().map(String::as_str);
+    let unscanned = has_unscanned_example(repo).then_some(EXAMPLE);
+    for file in scanned.filter(|file| is_env_file(file)).chain(unscanned) {
         let is_example = is_example(file) && is_product_code(file);
-        let Some(text) = repo.read("", file) else {
+        let text = match unscanned == Some(file) {
+            true => fs::read_to_string(repo.root.join(file)).ok(),
+            false => repo.read("", file),
+        };
+        let Some(text) = text else {
             if is_example {
                 // Not UTF-8. Without its names, every variable would look new.
                 return Vec::new();
@@ -154,7 +165,7 @@ pub fn undocumented(repo: &Repo, brief: &Brief) -> Vec<Finding> {
         if is_example {
             let nearest = examples.entry(parent(file)).or_insert(file);
             // Next to it there can be others, such as `.env.test.example`.
-            if file.ends_with(".env.example") {
+            if file.ends_with(EXAMPLE) {
                 *nearest = file;
             }
         }
@@ -226,6 +237,12 @@ pub fn undocumented(repo: &Repo, brief: &Brief) -> Vec<Finding> {
             Some(finding)
         })
         .collect()
+}
+
+/// The scan leaves out what .gitignore covers, and `.env*`, which Next.js puts there, also
+/// covers a committed example.
+fn has_unscanned_example(repo: &Repo) -> bool {
+    !repo.has("", EXAMPLE) && repo.root.join(EXAMPLE).is_file()
 }
 
 fn parent(file: &str) -> &str {

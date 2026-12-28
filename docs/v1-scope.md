@@ -11,11 +11,11 @@ It only reads files: no AI, no network, and it never runs anything from the repo
 - **Monorepos**: it looks for projects up to three directories deep and lists up to 12.
 - **Context**: languages, frameworks, versions, top-level directories, CI and documents.
 
-A command is listed only when there is evidence that the project uses it. For example, clippy appears if CI runs it or it has a config file. Deploy and publish scripts are left out, and so are the ones that keep waiting, such as `test:watch`.
+A command is listed only when there is evidence that the project uses it. For example, clippy appears if CI runs it or it has a config file. Each project lists up to 12 commands; with more, the purpose that has most loses its last ones, so many builds cannot hide the only linter. Deploy and publish scripts are left out, and so are the ones that keep waiting, such as `test:watch`.
 
 ### How it reads CI
 
-It reads the workflows of GitHub Actions that run on pull requests, with the local ones they call, `.gitlab-ci.yml` and `.circleci/config.yml`.
+It reads the workflows of GitHub Actions that run on pull requests, with the local ones they call, and those of Forgejo and Gitea, which use the same format. It also reads `.gitlab-ci.yml` and `.circleci/config.yml`.
 
 - **It only fills gaps.** If a project already has a test command, the one from CI is not added, because CI often has options for its own reports. When there is a gap, it lists up to three commands for it.
 - **It only accepts what it knows.** Agents run what `AGENTS.md` says, so a hostile repository must not be able to write there through its CI. The tool, its options and their values come from fixed lists, and any other argument must be a number or a path that exists. One unknown part leaves the whole command out. That includes variables, pipes, quoted text such as `pytest -m "not slow"`, and options that load code or install packages.
@@ -55,6 +55,9 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 | Environment variables | | The code needs one that `.env.example` does not mention |
 
 - A path passes if it exists relative to any directory, because text about a package often uses paths relative to it. Paths in `.gitignore`, usual output directories and names such as `your-page` are not checked.
+- Paths and scripts in code format are not checked in a line that says that something is gone, with words such as "no longer" or "does not exist".
+- PHPStan and Psalm count as linters for PHP. A Node.js project with the configuration of ESLint, Biome or Oxlint has a linter, even without a script for it.
+- A library that keeps its lockfile in `.gitignore` does not need one. It is a library if `package.json` has `files` and is not private, or if `composer.json` has no other `type`.
 - `.env.example` is suggested only when the code reads a variable and `.gitignore` covers `.env`.
 - An example covers the code in its directory and below, so in a monorepo each package can have its own. A variable passes if any example or committed `.env` file mentions it, also in a comment such as `# API_KEY=`.
 - Only variables that look necessary are compared. The ones with a default, such as `env('PORT', 3000)`, those that the code only tests, such as `if (process.env.DEBUG)`, those that the system or the host sets, and the optional ones of a new Laravel project are left out. So are tests, scripts and samples.
@@ -79,7 +82,9 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - **The weights are a judgment, not a measurement.** What lets an agent verify its own work takes 55 points, the instructions 30, and an environment that others can reproduce 15.
 - **Each row is all or nothing.** Ten broken links cost the same as one, and in a monorepo one package without a lockfile costs the 5 points.
 - **What does not apply costs nothing.** For example, a repository that reads no environment variables needs no `.env.example`. The score is not rescaled, so each row is always worth the same.
-- **Doubtful findings cost nothing**, and neither do tests without a command, an `AGENTS.md` without the generated block or a `CLAUDE.md` that does not import it. Variables missing from an existing `.env.example` are doubtful: the code can treat one as optional in ways that `check` does not see.
+- **A few files in another language cost nothing.** If JavaScript and TypeScript are under 5% of the source files, what a `package.json` lacks is only a suggestion, as in a C# repository that uses it for its browser tests.
+- **The linter costs points only if the main language is one whose linters are known.** Lacking one costs nothing in Java or C#, so some JavaScript next to them does not change that.
+- **Doubtful findings cost nothing**, and neither do tests or a linter without a command, an `AGENTS.md` without the generated block or a `CLAUDE.md` that does not import it. Variables missing from an existing `.env.example` are doubtful: the code can treat one as optional in ways that `check` does not see.
 - **There is no score without a known project**, because most checks do not run. With `--min-score`, that exits with 2 instead of passing.
 - **It only fails when asked.** Without `--min-score`, the score does not change the exit code.
 
@@ -94,7 +99,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 ## Known limits
 
 - Other languages, such as Ruby or Swift, are recognized, but their commands are found only when CI runs them.
-- CI files included from elsewhere, such as GitLab `include`, CircleCI orbs and most actions, are not followed. Neither are Azure Pipelines, Bitbucket and Jenkins.
+- CI files included from elsewhere, such as GitLab `include`, CircleCI orbs and most actions, are not followed. Azure Pipelines, AppVeyor, Bitbucket, Drone, Jenkins and Travis count as CI when their file is in the root, but their commands are not read.
 - The environment variables and services that CI sets up for a command are not mentioned.
 - Unity projects are recognized only as C#, because their solution is usually not in the repository.
 - If a project has both Gradle and Maven, only Gradle is reported.
