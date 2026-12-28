@@ -93,7 +93,7 @@ In GitHub Actions, pin the version, because a newer one can generate a different
 ```yaml
 - name: Check AGENTS.md
   run: |
-    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/v0.3.0/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
+    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/v0.4.0/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
     "$RUNNER_TEMP/repo-brief" check
 ```
 
