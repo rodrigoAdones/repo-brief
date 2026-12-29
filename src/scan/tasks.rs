@@ -44,7 +44,7 @@ fn detect(
 }
 
 /// Each target with its recipe, and with its dependencies written as a call to them.
-fn texts(text: &str, program: &str) -> BTreeMap<String, String> {
+pub fn texts(text: &str, program: &str) -> BTreeMap<String, String> {
     let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
     let mut texts: BTreeMap<String, String> = BTreeMap::new();
     let mut names: Vec<&str> = Vec::new();

@@ -26,6 +26,46 @@ const ACTIONS: &[(&str, &str)] = &[
     ("golangci/golangci-lint-action@", "golangci-lint run"),
     ("pre-commit/action@", "pre-commit run --all-files"),
 ];
+/// The start of the actions that prepare, publish or notify, but test nothing. In lowercase.
+const OTHER_ACTIONS: &[&str] = &[
+    "actions-rs/toolchain@",
+    "actions/",
+    "amannn/action-semantic-pull-request@",
+    "aquasecurity/trivy-action@",
+    "astral-sh/setup-uv@",
+    "aws-actions/",
+    "azure/login@",
+    "cloudflare/wrangler-action@",
+    "codecov/codecov-action@",
+    "coverallsapp/github-action@",
+    "denoland/setup-deno@",
+    "dependabot/fetch-metadata@",
+    "docker/login-action@",
+    "docker/metadata-action@",
+    "docker/setup-",
+    "dorny/paths-filter@",
+    "dtolnay/rust-toolchain@",
+    "github/codeql-action/",
+    "golang/govulncheck-action@",
+    "google-github-actions/",
+    "gradle/actions/setup-gradle@",
+    "ossf/scorecard-action@",
+    "oven-sh/setup-bun@",
+    "peaceiris/actions-gh-pages@",
+    "peter-evans/",
+    "pnpm/action-setup@",
+    "pypa/gh-action-pypi-publish@",
+    "re-actors/alls-green@",
+    "ruby/setup-ruby@",
+    "shivammathur/setup-php@",
+    "softprops/action-gh-release@",
+    "step-security/harden-runner@",
+    "subosito/flutter-action@",
+    "swatinem/rust-cache@",
+    "taiki-e/install-action@",
+    "tj-actions/changed-files@",
+    "zizmorcore/zizmor-action@",
+];
 /// Ways to write the root of the repository.
 const ROOTS: &[&str] = &[
     "${{ github.workspace }}",
@@ -58,7 +98,7 @@ pub fn files(repo: &Repo) -> Vec<String> {
         .collect()
 }
 
-fn is_workflow(file: &str) -> bool {
+pub fn is_workflow(file: &str) -> bool {
     WORKFLOWS
         .iter()
         .find_map(|dir| file.strip_prefix(dir))
@@ -103,6 +143,7 @@ pub fn lines(repo: &Repo, files: &[String]) -> Vec<String> {
 pub fn fill_gaps(repo: &Repo, brief: &mut Brief) {
     let mut found: Vec<Check> = Vec::new();
     for (dir, line) in scripts(repo, &brief.ci, &mut brief.warnings)
+        .list
         .iter()
         .flat_map(|script| script.commands())
     {
@@ -164,27 +205,47 @@ pub fn fill_gaps(repo: &Repo, brief: &mut Brief) {
 
 /// Shell lines that run one after the other, and the directory where they start.
 #[derive(Debug, PartialEq)]
-struct Script {
+pub struct Script {
     dir: String,
-    text: String,
+    pub text: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Scripts {
+    pub list: Vec<Script>,
+    /// Whether CI also runs something that is not in the list, such as an external workflow.
+    pub incomplete: bool,
+}
+
+impl Scripts {
+    /// Without a directory it is not known where the script runs.
+    fn add(&mut self, dir: Option<String>, text: String) {
+        match dir {
+            Some(dir) => self.list.push(Script { dir, text }),
+            None => self.incomplete = true,
+        }
+    }
 }
 
 /// Every script in the CI files whose format is known.
-fn scripts(repo: &Repo, files: &[String], warnings: &mut Vec<String>) -> Vec<Script> {
+pub fn scripts(repo: &Repo, files: &[String], warnings: &mut Vec<String>) -> Scripts {
     let mut files = files.to_vec();
-    let mut scripts = Vec::new();
+    let mut scripts = Scripts::default();
     let mut next = 0;
     while let Some(file) = files.get(next).cloned() {
         next += 1;
         if !is_workflow(&file) && file != GITLAB && file != CIRCLECI {
+            scripts.incomplete = true;
             continue;
         }
         let Some(text) = repo.read("", &file) else {
+            scripts.incomplete = true;
             continue;
         };
         let root = match yaml::parse(&text) {
             Ok(root) => root,
             Err(error) => {
+                scripts.incomplete = true;
                 warnings.push(format!("cannot parse {file}: {error:#}"));
                 continue;
             }
@@ -194,7 +255,9 @@ fn scripts(repo: &Repo, files: &[String], warnings: &mut Vec<String>) -> Vec<Scr
             CIRCLECI => circleci(&root, &mut scripts),
             _ => {
                 for called in github(&root, &mut scripts) {
-                    if repo.files.contains(&called) && !files.contains(&called) {
+                    if !repo.files.contains(&called) {
+                        scripts.incomplete = true;
+                    } else if !files.contains(&called) {
                         files.push(called);
                     }
                 }
@@ -204,8 +267,37 @@ fn scripts(repo: &Repo, files: &[String], warnings: &mut Vec<String>) -> Vec<Scr
     scripts
 }
 
+fn checks_nothing(action: &str) -> bool {
+    let action = action.to_ascii_lowercase();
+    OTHER_ACTIONS.iter().any(|name| action.starts_with(name))
+}
+
+/// Whether a pull request starts this workflow. A push to any branch also does, because its
+/// result is shown in the pull request.
+pub fn runs_on_pull_requests(workflow: &Node) -> bool {
+    let Some(on) = workflow.get("on") else {
+        return false;
+    };
+    let has = |event: &str| on.texts().contains(&event) || on.get(event).is_some();
+    let on_push = || {
+        let filter = |key: &str| on.get("push").and_then(|push| push.get(key));
+        match filter("branches") {
+            Some(branches) => branches.texts().iter().any(|name| name.contains('*')),
+            // With only tags, it does not run for branches.
+            None => {
+                filter("branches-ignore").is_some()
+                    || (filter("tags").is_none() && filter("tags-ignore").is_none())
+            }
+        }
+    };
+    ["pull_request", "pull_request_target", "merge_group"]
+        .into_iter()
+        .any(has)
+        || (has("push") && on_push())
+}
+
 /// Returns the local workflows that this one calls.
-fn github(root: &Node, scripts: &mut Vec<Script>) -> Vec<String> {
+fn github(root: &Node, scripts: &mut Scripts) -> Vec<String> {
     let default_dir = |node: &Node| -> Option<String> {
         let run = node.get("defaults")?.get("run")?;
         Some(run.get("working-directory")?.text()?.to_owned())
@@ -214,7 +306,10 @@ fn github(root: &Node, scripts: &mut Vec<Script>) -> Vec<String> {
     for job in root.get("jobs").into_iter().flat_map(Node::values) {
         let text = |node: &Node, key| Some(node.get(key)?.text()?.to_owned());
         if let Some(uses) = text(job, "uses") {
-            called.extend(uses.strip_prefix("./").map(str::to_owned));
+            match uses.strip_prefix("./") {
+                Some(path) => called.push(path.to_owned()),
+                None => scripts.incomplete = true,
+            }
         }
         let job_dir = default_dir(job).or_else(|| default_dir(root));
         for step in job.get("steps").into_iter().flat_map(Node::items) {
@@ -230,18 +325,21 @@ fn github(root: &Node, scripts: &mut Vec<Script>) -> Vec<String> {
                 let dir = text(step, "working-directory").or_else(|| job_dir.clone());
                 Some((dir, text(step, "run")?))
             };
-            if let Some((dir, text)) = run().or_else(action)
-                && let Some(dir) = change_dir("", dir.as_deref().unwrap_or("."))
-            {
-                scripts.push(Script { dir, text });
+            if let Some((dir, text)) = run().or_else(action) {
+                scripts.add(change_dir("", dir.as_deref().unwrap_or(".")), text);
+            } else if !text(step, "uses").is_some_and(|uses| checks_nothing(&uses)) {
+                scripts.incomplete = true;
             }
         }
     }
     called
 }
 
-fn gitlab(root: &Node, scripts: &mut Vec<Script>) {
+fn gitlab(root: &Node, scripts: &mut Scripts) {
+    scripts.incomplete |= root.get("include").is_some();
     for job in root.values() {
+        // The first one starts another pipeline, and the second one runs steps from elsewhere.
+        scripts.incomplete |= ["trigger", "run"].iter().any(|key| job.get(key).is_some());
         let Some(script) = inherited(root, job, "script", 0) else {
             continue;
         };
@@ -251,10 +349,7 @@ fn gitlab(root: &Node, scripts: &mut Vec<Script>) {
             .or_else(|| root.get("before_script"));
         let mut lines = before.map(Node::texts).unwrap_or_default();
         lines.extend(script.texts());
-        scripts.push(Script {
-            dir: String::new(),
-            text: lines.join("\n"),
-        });
+        scripts.add(Some(String::new()), lines.join("\n"));
     }
 }
 
@@ -275,7 +370,9 @@ fn inherited<'a>(root: &'a Node, job: &'a Node, key: &str, depth: usize) -> Opti
         .find_map(|parent| inherited(root, root.get(parent)?, key, depth + 1))
 }
 
-fn circleci(root: &Node, scripts: &mut Vec<Script>) {
+fn circleci(root: &Node, scripts: &mut Scripts) {
+    // Orbs bring jobs from elsewhere, and a setup workflow starts another configuration.
+    scripts.incomplete |= ["orbs", "setup"].iter().any(|key| root.get(key).is_some());
     for section in ["jobs", "commands"] {
         for job in root.get(section).into_iter().flat_map(Node::values) {
             // Another name is just where the repository is checked out.
@@ -290,8 +387,9 @@ fn circleci(root: &Node, scripts: &mut Vec<Script>) {
     }
 }
 
-fn circleci_steps(parent: &Node, dir: &str, depth: usize, scripts: &mut Vec<Script>) {
+fn circleci_steps(parent: &Node, dir: &str, depth: usize, scripts: &mut Scripts) {
     if depth == MAX_NESTED_STEPS {
+        scripts.incomplete = true;
         return;
     }
     for step in parent.get("steps").into_iter().flat_map(Node::items) {
@@ -305,13 +403,8 @@ fn circleci_steps(parent: &Node, dir: &str, depth: usize, scripts: &mut Vec<Scri
         };
         let text = run.text().or_else(|| run.get("command")?.text());
         let own = run.get("working_directory").and_then(Node::text);
-        if let Some(text) = text
-            && let Some(dir) = change_dir(dir, own.unwrap_or("."))
-        {
-            scripts.push(Script {
-                dir,
-                text: text.to_owned(),
-            });
+        if let Some(text) = text {
+            scripts.add(change_dir(dir, own.unwrap_or(".")), text.to_owned());
         }
     }
 }
@@ -614,7 +707,7 @@ fn is_node_dependency(repo: &Repo, dir: &str, program: &str) -> bool {
 
 /// The kind of project and the purpose of a command, for tools with only one possible use.
 /// Scripts such as `npm run lint` or `make test` are left to the detectors, which read them.
-fn classify(program: &str, args: &[&str]) -> Option<(&'static str, Purpose)> {
+pub fn classify(program: &str, args: &[&str]) -> Option<(&'static str, Purpose)> {
     use Purpose::{Format, Lint, Test, Typecheck};
 
     let has = |arg: &str| args.contains(&arg);
@@ -720,7 +813,7 @@ fn jvm_purpose(repo: &Repo, dir: &str, value: &str) -> Option<Purpose> {
 }
 
 /// What starts the tool.
-enum Runner {
+pub enum Runner {
     None,
     /// Runs only what is installed, for one kind of project.
     Local(&'static str),
@@ -729,7 +822,7 @@ enum Runner {
 
 /// Skips the runner: `uv run --frozen pytest -q` is `pytest` with `-q`. Variables are not
 /// skipped, because some of them load code or change where packages come from.
-fn program<'a>(
+pub fn program<'a>(
     repo: &Repo,
     dir: &str,
     words: &'a [&'a str],

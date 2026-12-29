@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use anyhow::{Context, Result};
 use serde_json::Value;
 
@@ -55,7 +57,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     let inherited = ancestors(dir).find_map(|parent| manager(repo, parent));
     let manager = own.or(inherited).unwrap_or("npm");
 
-    let tasks = tasks(&package);
+    let tasks = Tasks::new(&texts(&package), RUNNERS);
     let mut commands: Vec<_> = package
         .get("scripts")
         .and_then(Value::as_object)
@@ -128,10 +130,10 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
 }
 
 /// Each script with the ones that npm runs before and after it, such as `postbuild`.
-fn tasks(package: &Value) -> Tasks {
+pub fn texts(package: &Value) -> BTreeMap<String, String> {
     let scripts = package.get("scripts").and_then(Value::as_object);
     let text = |name: &str| scripts?.get(name)?.as_str();
-    let texts = scripts
+    scripts
         .into_iter()
         .flatten()
         .map(|(name, _)| {
@@ -139,8 +141,7 @@ fn tasks(package: &Value) -> Tasks {
             let parts: Vec<_> = parts.iter().filter_map(|part| text(part)).collect();
             (name.clone(), parts.join("\n"))
         })
-        .collect();
-    Tasks::new(&texts, RUNNERS)
+        .collect()
 }
 
 fn manager(repo: &Repo, dir: &str) -> Option<&'static str> {

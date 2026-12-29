@@ -10,7 +10,13 @@ const PACKAGE: &str = r#"{
     "scripts": {"test": "vitest", "lint": "eslint ."},
     "devDependencies": {"vitest": "4"}
 }"#;
-const CI: &str = "on: pull_request\njobs:\n";
+const CI: &str = "on: pull_request
+jobs:
+  a:
+    steps:
+      - run: npm test
+      - run: npm run lint
+";
 
 /// A repository without gaps, plus the given files, with its AGENTS.md generated.
 fn repo(files: &[(&str, &str)]) -> TempDir {
@@ -622,6 +628,97 @@ fn finds_ci_of_other_services() {
     ] {
         let score = score(&[("composer.json", "{}"), (path, "on: pull_request\n")]);
         assert!(!score.contains("-15 CI"), "{path}: {score}");
+    }
+}
+
+const DEPLOY: &str = "on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm ci
+      - run: npx wrangler deploy
+";
+
+#[test]
+fn ci_must_run_the_checks_on_pull_requests() {
+    let dir = repo(&[(".github/workflows/ci.yml", DEPLOY)]);
+    assert_eq!(
+        check(dir.path()),
+        (
+            0,
+            "suggestion: CI does not run the tests or the linter on pull requests; add \
+             `npm run test` and `npm run lint`\n0 errors, 1 suggestion\nscore: 100/100\n"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn says_which_check_ci_leaves_out() {
+    let on_pull_request = |steps: &str| format!("on: pull_request\njobs:\n  a:\n{steps}");
+    let lint = on_pull_request("    steps:\n      - run: npm run lint\n");
+    let script = on_pull_request("    steps:\n      - run: ./build.sh\n");
+    let make = on_pull_request("    steps:\n      - run: make verify\n");
+    let external = on_pull_request("    uses: org/repo/.github/workflows/ci.yml@v1\n");
+    let local = on_pull_request("    uses: ./.github/workflows/checks.yml\n");
+    let action = on_pull_request("    steps:\n      - uses: org/test-everything@v1\n");
+    let ci = ".github/workflows/ci.yml";
+    let gitlab = "deploy:\n  script: [npm ci, npx wrangler deploy]\n";
+    let circleci = "jobs:\n  a:\n    steps:\n      - checkout\n      - run: npm test\n";
+    for (files, missing) in [
+        (vec![(ci, lint.as_str())], "the tests on"),
+        (
+            vec![(ci, DEPLOY), (".gitlab-ci.yml", gitlab)],
+            "the tests or the linter on",
+        ),
+        (
+            vec![(ci, DEPLOY), (".circleci/config.yml", circleci)],
+            "the linter on",
+        ),
+        (vec![(ci, script.as_str())], ""),
+        (
+            vec![
+                (ci, make.as_str()),
+                (
+                    "Makefile",
+                    "verify: unit\n\tnpx eslint .\nunit:\n\tnpx vitest run\n",
+                ),
+            ],
+            "",
+        ),
+        (vec![(ci, external.as_str())], ""),
+        (vec![(ci, action.as_str())], ""),
+        (
+            vec![
+                (ci, local.as_str()),
+                (
+                    ".github/workflows/checks.yml",
+                    "on: workflow_call\njobs:\n  a:\n    steps:\n      - run: npm test && npm run lint\n",
+                ),
+            ],
+            "",
+        ),
+        // Files that are not read.
+        (vec![(ci, DEPLOY), ("Jenkinsfile", "")], ""),
+        (vec![(ci, DEPLOY), (".buildkite/pipeline.yml", "")], ""),
+        (vec![(ci, "on: [")], ""),
+        (
+            vec![(ci, DEPLOY), (".gitlab-ci.yml", "include: x.yml\n")],
+            "",
+        ),
+    ] {
+        let (code, report) = check(repo(&files).path());
+        let message = format!("suggestion: CI does not run {missing}");
+        assert_eq!(
+            report.contains(&message),
+            !missing.is_empty(),
+            "{files:?}: {report}"
+        );
+        assert_eq!(code, 0);
+        assert!(report.ends_with("score: 100/100\n"), "{report}");
     }
 }
 
