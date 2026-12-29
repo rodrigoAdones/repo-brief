@@ -320,11 +320,11 @@ fn is_upload(part: &str) -> bool {
     part == "upload"
 }
 
-fn base(word: &str) -> &str {
+pub fn base(word: &str) -> &str {
     word.rsplit(['/', '\\']).next().unwrap_or(word)
 }
 
-fn is_assignment(word: &str) -> bool {
+pub fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     })
@@ -332,7 +332,7 @@ fn is_assignment(word: &str) -> bool {
 
 /// The words of each simple command. This is not a shell: a variable such as `$(DOCKER)`
 /// becomes its name in lowercase, which is usually the program that it holds.
-fn commands(text: &str) -> Vec<Vec<String>> {
+pub fn commands(text: &str) -> Vec<Vec<String>> {
     let mut commands = vec![Vec::new()];
     let mut word: Option<String> = None;
     let mut quote = None;

@@ -12,7 +12,7 @@ use super::references::is_ignored;
 use super::score::Loss;
 use super::testing::has_tests;
 use super::{Finding, Level};
-use crate::scan::{Brief, Purpose, Repo, ancestors, join, project_dirs};
+use crate::scan::{Brief, Purpose, Repo, ancestors, join, possible_checks, project_dirs};
 
 /// Files that pin the version of any language.
 const VERSION_MANAGERS: &[&str] = &[".tool-versions", "mise.toml", ".mise.toml"];
@@ -48,7 +48,8 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     let kinds: Vec<_> = brief.projects.iter().map(|project| project.kind).collect();
     let mut messages = Vec::new();
     let command = (!brief.has(Purpose::Test)).then(|| test_advice(&kinds));
-    match (has_tests(repo, brief), command) {
+    let tests = has_tests(repo, brief);
+    match (tests, command) {
         (Some(false), None) => messages.push((
             Some(Loss::Tests),
             "no tests found; write some, so an agent can verify its changes".to_owned(),
@@ -78,6 +79,10 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
              `.github/workflows/ci.yml`"
                 .to_owned(),
         ));
+    } else {
+        // Without tests, there is nothing to run yet.
+        let message = unchecked(repo, brief, tests != Some(false));
+        messages.extend(message.map(|message| (None, message)));
     }
 
     let mut unlocked = Gaps::default();
@@ -140,6 +145,36 @@ fn test_advice(kinds: &[&str]) -> &'static str {
         }
     }
     "add a `test` target"
+}
+
+/// What CI leaves out when someone opens a pull request, if that is certain.
+fn unchecked(repo: &Repo, brief: &Brief, with_tests: bool) -> Option<String> {
+    let checks = possible_checks(repo);
+    let mut names = Vec::new();
+    let mut commands = Vec::new();
+    for (purpose, name) in [(Purpose::Test, "tests"), (Purpose::Lint, "linter")] {
+        if checks.contains(&purpose) || (purpose == Purpose::Test && !with_tests) {
+            continue;
+        }
+        let command = brief.projects.iter().find_map(|project| {
+            let command = project.commands.iter().find(|c| c.purpose == purpose)?;
+            Some(match project.dir.as_str() {
+                "" => format!("`{}`", command.run),
+                dir => format!("`{}` in `{dir}/`", command.run),
+            })
+        });
+        if let Some(command) = command {
+            names.push(name);
+            commands.push(command);
+        }
+    }
+    (!names.is_empty()).then(|| {
+        format!(
+            "CI does not run the {} on pull requests; add {}",
+            names.join(" or the "),
+            commands.join(" and ")
+        )
+    })
 }
 
 /// The languages of the kinds of project that have advice about linters.

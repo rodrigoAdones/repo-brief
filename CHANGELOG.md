@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `repo-brief check` suggests running the tests and the linter in CI when no pull request does it, for example when the only workflow deploys. It says nothing if CI runs something that it cannot follow, and the score does not change.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

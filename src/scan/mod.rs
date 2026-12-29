@@ -7,6 +7,7 @@ mod java;
 mod node;
 mod php;
 mod publish;
+mod pull_requests;
 mod python;
 mod rust;
 mod tasks;
@@ -18,6 +19,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use ignore::WalkBuilder;
+
+pub use pull_requests::possible_checks;
 
 /// Dependency and build output directories, skipped even when they are not in .gitignore.
 pub const SKIPPED: &[&str] = &[

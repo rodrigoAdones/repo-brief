@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use anyhow::{Context, Result};
 use serde_json::Value;
 
@@ -26,7 +28,7 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
     };
     let uses = |name: &str| constraint(name).is_some();
 
-    let tasks = tasks(&composer);
+    let tasks = Tasks::new(&texts(&composer), &["composer"]);
     let mut commands: Vec<_> = composer
         .get("scripts")
         .and_then(Value::as_object)
@@ -104,13 +106,13 @@ pub fn detect(repo: &Repo, dir: &str) -> Result<Option<Found>> {
 }
 
 /// A Composer script is a command or a list of them. `@name` runs another script.
-fn tasks(composer: &Value) -> Tasks {
+pub fn texts(composer: &Value) -> BTreeMap<String, String> {
     let line = |line: &str| match line.strip_prefix('@') {
         Some(rest) if rest.starts_with("php ") || rest.starts_with("composer ") => rest.to_owned(),
         Some(rest) => format!("composer run {rest}"),
         None => line.to_owned(),
     };
-    let texts = composer
+    composer
         .get("scripts")
         .and_then(Value::as_object)
         .into_iter()
@@ -122,8 +124,7 @@ fn tasks(composer: &Value) -> Tasks {
             };
             (name.clone(), lines.join("\n"))
         })
-        .collect();
-    Tasks::new(&texts, &["composer"])
+        .collect()
 }
 
 /// The PHP version from composer.json or, failing that, the minimum of the locked framework.
