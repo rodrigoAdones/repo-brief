@@ -93,13 +93,13 @@ In GitHub Actions, pin the version, because a newer one can generate a different
 ```yaml
 - name: Check AGENTS.md
   run: |
-    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/v0.4.0/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
+    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/v0.5.0/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
     "$RUNNER_TEMP/repo-brief" check
 ```
 
 Put it after `actions/checkout`. The file is for x64 Linux runners, such as `ubuntu-latest`. On macOS or ARM64 Linux, use the name of that file from [Install](#install).
 
-To see each finding on its line of the pull request, instead of looking for it in the log, use a version later than 0.4.0 and add `--format github`:
+To see each finding on its line of the pull request, instead of looking for it in the log, use version 0.5.0 or later and add `--format github`:
 
 ```sh
 repo-brief check --format github
