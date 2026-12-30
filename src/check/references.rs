@@ -1,10 +1,11 @@
 //! Finds paths and scripts mentioned in hand-written text that no longer exist.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ignore::gitignore::Gitignore;
 use serde_json::Value;
 
+use super::instructions::{GEMINI, scope};
 use super::score::Loss;
 use super::{Finding, Level, without};
 use crate::output::CLAUDE;
@@ -28,8 +29,9 @@ const INTERPRETERS: &[&str] = &[
     "bash", "bun", "node", "php", "python", "python3", "ruby", "sh", "tsx", "zsh",
 ];
 
-pub fn check(repo: &Repo, file: &'static str, text: &str) -> Vec<Finding> {
-    let scripts = Scripts::read(repo);
+pub fn check(repo: &Repo, scripts: &Scripts, file: &str, text: &str) -> Vec<Finding> {
+    let (own_dir, name) = file.rsplit_once('/').unwrap_or(("", file));
+    let dir = scope(file);
     let mut findings = Vec::new();
     let mut seen = BTreeSet::new();
     let mut fence: Option<Fence> = None;
@@ -39,7 +41,7 @@ pub fn check(repo: &Repo, file: &'static str, text: &str) -> Vec<Finding> {
             if open.closes(line) {
                 fence = None;
             } else if open.shell {
-                problems = commands(repo, &scripts, line);
+                problems = commands(repo, scripts, dir, line);
             }
         } else if let Some(open) = Fence::open(line) {
             fence = Some(open);
@@ -48,15 +50,16 @@ pub fn check(repo: &Repo, file: &'static str, text: &str) -> Vec<Finding> {
             problems.extend(
                 links(&rest)
                     .iter()
-                    .filter_map(|link| broken_link(repo, link)),
+                    .filter_map(|link| broken_link(repo, &[own_dir, ""], link)),
             );
-            if file == CLAUDE {
-                problems.extend(imports(&rest).filter_map(|path| broken_link(repo, path)));
+            if matches!(name, CLAUDE | GEMINI) {
+                problems
+                    .extend(imports(&rest).filter_map(|path| broken_link(repo, &[own_dir], path)));
             }
             // "Middleware is no longer in `app/Http/Kernel.php`" is right about a missing file.
             if !says_it_is_gone(line) {
                 for span in spans {
-                    problems.extend(commands(repo, &scripts, span));
+                    problems.extend(commands(repo, scripts, dir, span));
                 }
             }
         }
@@ -192,7 +195,7 @@ fn links(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// Files that CLAUDE.md includes with `@docs/style.md`.
+/// Files that CLAUDE.md or GEMINI.md includes with `@docs/style.md`.
 fn imports(line: &str) -> impl Iterator<Item = &str> {
     line.split_whitespace().filter_map(|word| {
         let path = word
@@ -203,18 +206,36 @@ fn imports(line: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn broken_link(repo: &Repo, target: impl AsRef<str>) -> Option<Problem> {
+/// A link is relative to the directory of its file, but agents also follow one that is relative
+/// to the root, so it only has to exist in one of `dirs`.
+fn broken_link(repo: &Repo, dirs: &[&str], target: impl AsRef<str>) -> Option<Problem> {
     let target = target.as_ref();
+    // Cursor writes links from the root, as in `mdc:src/main.rs`.
+    let (dirs, target) = match target.strip_prefix("mdc:") {
+        Some(path) => (&[""][..], path),
+        None => (dirs, target),
+    };
     let path = target.split(['#', '?']).next()?;
     // A colon means a scheme, such as `https:` or `mailto:`.
     if path.is_empty() || path.contains(':') || path.starts_with("//") {
         return None;
     }
     let path = decode(path)?;
-    let path = normalize(path.trim_start_matches('/'))?;
-    if !is_safe(&path) || exists(repo, &path) || is_ignored(repo, &path) {
+    // In the instructions of a documentation site, `/guides/start` is a page of the site.
+    let nested = dirs.iter().any(|dir| !dir.is_empty());
+    if nested && path.starts_with('/') && !has_known_extension(&path) {
         return None;
     }
+    // One that leaves the repository cannot be checked.
+    let paths = dirs.iter().map(|dir| normalize(&join(dir, &path)));
+    let paths = paths.collect::<Option<Vec<_>>>()?;
+    if paths
+        .iter()
+        .any(|path| !is_safe(path) || exists(repo, path) || is_ignored(repo, path))
+    {
+        return None;
+    }
+    let path = paths.first()?;
     Some((Level::Error, format!("`{path}` does not exist")))
 }
 
@@ -273,10 +294,10 @@ pub fn is_ignored(repo: &Repo, path: &str) -> bool {
 }
 
 /// Problems in a path or a shell command line.
-fn commands(repo: &Repo, scripts: &Scripts, line: &str) -> Vec<Problem> {
+fn commands(repo: &Repo, scripts: &Scripts, dir: &str, line: &str) -> Vec<Problem> {
     let line = line.trim().trim_start_matches("$ ");
     if !line.contains(char::is_whitespace) {
-        return broken_path(repo, line).into_iter().collect();
+        return broken_path(repo, dir, line).into_iter().collect();
     }
     line.split([';', '|', '&'])
         .filter_map(|command| {
@@ -286,12 +307,12 @@ fn commands(repo: &Repo, scripts: &Scripts, line: &str) -> Vec<Problem> {
             let program = words.next()?;
             let argument = words.next()?;
             if INTERPRETERS.contains(&program) && argument.contains('/') {
-                return broken_path(repo, argument);
+                return broken_path(repo, dir, argument);
             }
             if program.contains('/') {
-                return broken_path(repo, program);
+                return broken_path(repo, dir, program);
             }
-            scripts.problem(program, argument, words.next())
+            scripts.problem(dir, program, argument, words.next())
         })
         .collect()
 }
@@ -306,7 +327,7 @@ fn has_known_extension(path: &str) -> bool {
 }
 
 /// A path in code is only a guess: it can also be a branch, a package, a route or an example.
-fn broken_path(repo: &Repo, text: &str) -> Option<Problem> {
+fn broken_path(repo: &Repo, dir: &str, text: &str) -> Option<Problem> {
     let text = without_line_number(text);
     let allowed = |c: char| c.is_alphanumeric() || "._-/+()[]@".contains(c);
     if !text.contains('/')
@@ -317,7 +338,11 @@ fn broken_path(repo: &Repo, text: &str) -> Option<Problem> {
     {
         return None;
     }
-    let path = normalize(text)?;
+    let path = if text.starts_with("../") {
+        normalize(&join(dir, text))?
+    } else {
+        normalize(text)?
+    };
     let parts: Vec<_> = path.split('/').collect();
     let first = parts[0];
     let nested = parts.len() > 1;
@@ -326,12 +351,14 @@ fn broken_path(repo: &Repo, text: &str) -> Option<Problem> {
             .iter()
             .any(|part| SKIPPED.contains(part) || part.contains(".local") || is_placeholder(part))
         || resolves(repo, &path)
+        || exists(repo, &join(dir, &path))
         || is_ignored(repo, &path)
+        || is_ignored(repo, &join(dir, &path))
     {
         return None;
     }
 
-    let in_known_directory = nested && exists(repo, first);
+    let in_known_directory = nested && (exists(repo, first) || exists(repo, &join(dir, first)));
     // `example.com/page.html`
     if nested && !in_known_directory && first.trim_start_matches('.').contains('.') {
         return None;
@@ -376,9 +403,10 @@ fn is_placeholder(part: &str) -> bool {
     matches!(
         stem.as_str(),
         "foo" | "bar" | "baz" | "example" | "name" | "xxx"
-    ) || ["my-", "my_", "mycomponent", "your", "yyyy", "nnn"]
-        .iter()
-        .any(|prefix| stem.starts_with(prefix))
+    ) || stem.contains("yyyy")
+        || ["my-", "my_", "mycomponent", "your", "nnn"]
+            .iter()
+            .any(|prefix| stem.starts_with(prefix))
 }
 
 /// Text about one package of a monorepo often gives paths relative to that package.
@@ -393,22 +421,26 @@ fn resolves(repo: &Repo, path: &str) -> bool {
         })
 }
 
-/// Names that can be run, over the whole repository. `None` when a file has parts that only
-/// the tool itself can resolve, so a name cannot be called missing.
-struct Scripts {
-    node: Option<BTreeSet<String>>,
-    composer: Option<BTreeSet<String>>,
-    make: Option<BTreeSet<String>>,
-    just: Option<BTreeSet<String>>,
+/// The names that can be run, by the directory that defines them. `None` when a file has parts
+/// that only the tool itself can resolve, so a name cannot be called missing.
+type Names = Option<BTreeMap<String, BTreeSet<String>>>;
+
+pub struct Scripts {
+    node: Names,
+    composer: Names,
+    make: Names,
+    just: Names,
 }
 
 impl Scripts {
-    fn read(repo: &Repo) -> Self {
+    pub fn read(repo: &Repo) -> Self {
         let collect = |names: &[&str], parse: fn(&str) -> Option<BTreeSet<String>>| {
-            let mut all = BTreeSet::new();
+            let mut all: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
             for file in &repo.files {
-                if names.contains(&file.rsplit('/').next().unwrap_or(file)) {
-                    all.extend(parse(&repo.read("", file)?)?);
+                let (dir, name) = file.rsplit_once('/').unwrap_or(("", file));
+                if names.contains(&name) {
+                    let found = parse(&repo.read("", file)?)?;
+                    all.entry(dir.to_owned()).or_default().extend(found);
                 }
             }
             Some(all)
@@ -421,7 +453,14 @@ impl Scripts {
         }
     }
 
-    fn problem(&self, program: &str, first: &str, second: Option<&str>) -> Option<Problem> {
+    /// `dir` is the directory that the text is about.
+    fn problem(
+        &self,
+        dir: &str,
+        program: &str,
+        first: &str,
+        second: Option<&str>,
+    ) -> Option<Problem> {
         let runs = matches!(first, "run" | "run-script");
         let (known, name, place) = match program {
             "npm" | "pnpm" if first == "test" => (&self.node, first, "package.json"),
@@ -431,13 +470,26 @@ impl Scripts {
             "just" => (&self.just, first, "justfile"),
             _ => return None,
         };
+        let known = known.as_ref()?;
         // `npm run env` is built in, and `bun run` also takes files.
         if !is_task_name(name)
-            || known.as_ref()?.contains(name)
             || (program == "npm" && name == "env")
             || (program == "bun" && name.contains('.'))
         {
             return None;
+        }
+        let mut places = known
+            .iter()
+            .filter(|(_, names)| names.contains(name))
+            .map(|(place, _)| place)
+            .peekable();
+        if places.peek().is_some() {
+            // The text can be about the directory, one inside it or one that contains it.
+            let near = places.any(|place| is_inside(place, dir) || is_inside(dir, place));
+            return (!near).then(|| {
+                let message = format!("only the {place} of another directory defines `{name}`");
+                (Level::Suggestion, message)
+            });
         }
         // These two also run the programs that dependencies install.
         let level = if matches!(program, "yarn" | "bun") {
@@ -447,6 +499,13 @@ impl Scripts {
         };
         Some((level, format!("no {place} defines `{name}`")))
     }
+}
+
+fn is_inside(path: &str, dir: &str) -> bool {
+    dir.is_empty()
+        || path
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 fn json_scripts(text: &str) -> Option<BTreeSet<String>> {

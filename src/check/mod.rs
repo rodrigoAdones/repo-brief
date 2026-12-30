@@ -5,6 +5,7 @@
 
 mod env;
 mod gaps;
+mod instructions;
 mod references;
 mod score;
 mod testing;
@@ -18,6 +19,7 @@ use crate::hidden;
 use crate::output::{self, AGENTS, CLAUDE};
 use crate::render;
 use crate::scan::{Brief, Repo};
+use references::Scripts;
 use score::Loss;
 pub use score::Score;
 
@@ -34,7 +36,7 @@ pub enum Level {
 pub struct Finding {
     level: Level,
     /// File and line, or only the file.
-    place: Option<(&'static str, Option<usize>)>,
+    place: Option<(String, Option<usize>)>,
     message: String,
     details: Vec<String>,
     /// What it takes from the score, if anything.
@@ -52,8 +54,8 @@ impl Finding {
         }
     }
 
-    fn at(mut self, file: &'static str, line: Option<usize>) -> Self {
-        self.place = Some((file, line));
+    fn at(mut self, file: &str, line: Option<usize>) -> Self {
+        self.place = Some((printable(file), line));
         self
     }
 
@@ -64,6 +66,7 @@ impl Finding {
 }
 
 pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
+    let scripts = Scripts::read(repo);
     let mut findings = Vec::new();
     match output::read_agents(repo.root)? {
         None => findings.push(
@@ -92,12 +95,18 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
                     agents.text
                 }
             };
-            findings.extend(references::check(repo, AGENTS, &hand_written));
+            findings.extend(references::check(repo, &scripts, AGENTS, &hand_written));
         }
     }
     if let Some(text) = output::read_claude(repo.root)? {
         findings.extend(invisible(CLAUDE, &text));
-        findings.extend(references::check(repo, CLAUDE, &text));
+        findings.extend(references::check(repo, &scripts, CLAUDE, &text));
+    }
+    for file in instructions::others(repo) {
+        if let Some(text) = repo.read("", file) {
+            findings.extend(invisible(file, &text));
+            findings.extend(references::check(repo, &scripts, file, &text));
+        }
     }
     if output::claude_hides_agents(repo.root) {
         findings.push(
@@ -123,7 +132,7 @@ pub fn has_errors(findings: &[Finding]) -> bool {
 pub fn report(findings: &[Finding], score: Option<&Score>, minimum: Option<u8>) -> String {
     let mut out = String::new();
     for finding in findings {
-        match finding.place {
+        match &finding.place {
             Some((file, Some(line))) => {
                 let _ = write!(out, "{file}:{line}: ");
             }
@@ -161,7 +170,7 @@ pub fn report(findings: &[Finding], score: Option<&Score>, minimum: Option<u8>) 
 }
 
 /// Looks at the whole file, because a model also reads the comments and the generated block.
-fn invisible(file: &'static str, text: &str) -> Vec<Finding> {
+fn invisible(file: &str, text: &str) -> Vec<Finding> {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let mut findings = Vec::new();
     for (index, line) in text.lines().enumerate() {
@@ -188,6 +197,13 @@ fn invisible(file: &'static str, text: &str) -> Vec<Finding> {
     findings
 }
 
+/// Text that comes from the repository, ready for a terminal.
+fn printable(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() && !hidden::is_invisible(*c))
+        .collect()
+}
+
 /// Compares lines, so a checkout with Windows line endings is not a difference.
 fn outdated(current: &str, block: &str) -> Option<Finding> {
     let expected = format!("{}\n{block}{}", output::START, output::END);
@@ -197,14 +213,7 @@ fn outdated(current: &str, block: &str) -> Option<Finding> {
     let only_in = |text: &str, other: &str, sign: char| {
         text.lines()
             .filter(|line| !other.lines().any(|known| known == *line))
-            // The text comes from the repository and ends up in a terminal.
-            .map(|line| {
-                let line: String = line
-                    .chars()
-                    .filter(|c| !c.is_control() && !hidden::is_invisible(*c))
-                    .collect();
-                format!("{sign} {line}")
-            })
+            .map(|line| format!("{sign} {}", printable(line)))
             .collect::<Vec<_>>()
     };
     let mut details = only_in(current, &expected, '-');

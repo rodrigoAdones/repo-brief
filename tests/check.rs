@@ -790,3 +790,131 @@ fn emoji_other_languages_and_a_byte_order_mark_are_not_invisible_characters() {
         (0, "0 errors, 0 suggestions\nscore: 100/100\n".to_owned())
     );
 }
+
+#[test]
+fn reports_mentions_in_every_instruction_file() {
+    let notes = "# Rules\n\nStart in `src/gone.ts`.\nRun `pnpm run nope`.\n";
+    let places = [
+        "packages/x/AGENTS.md",
+        "packages/x/CLAUDE.md",
+        ".claude/CLAUDE.md",
+        "GEMINI.md",
+        ".cursorrules",
+        ".cursor/rules/a.mdc",
+        ".github/copilot-instructions.md",
+    ];
+    let dir = repo(&places.map(|place| (place, notes)));
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 1);
+    for place in places {
+        for expected in [
+            format!("{place}:3: error: `src/gone.ts` does not exist\n"),
+            format!("{place}:4: error: no package.json defines `nope`\n"),
+        ] {
+            assert!(report.contains(&expected), "{expected}: {report}");
+        }
+    }
+    assert!(
+        report.ends_with("score: 90/100 (-10 errors in the instructions)\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn ignored_and_sample_instruction_files_are_not_read() {
+    let notes = "Start in `src/gone.ts`.\n";
+    let dir = repo(&[
+        (".gitignore", "GEMINI.md\n/local/\n"),
+        ("GEMINI.md", notes),
+        ("local/AGENTS.md", notes),
+        ("templates/app/AGENTS.md", notes),
+        ("node_modules/x/AGENTS.md", notes),
+    ]);
+    assert_eq!(check(dir.path()).0, 0);
+}
+
+#[test]
+fn mentions_can_be_relative_to_the_instruction_file() {
+    let dir = repo(&[
+        ("packages/x/package.json", r#"{"scripts": {"e2e": "x"}}"#),
+        ("packages/x/docs/guide.md", ""),
+        ("packages/y/lib/a.ts", ""),
+        (
+            "packages/x/AGENTS.md",
+            "[guide](docs/guide.md), [y](../y/lib/a.ts), [root](src/index.ts), `../y/lib/a.ts`
+`npm run e2e` is here and `npm run lint` in the root
+[page](/guides/start) and [from the site](/docs/guide.md), `docs/vYYYY_MM_DD.md`
+",
+        ),
+        ("packages/x/CLAUDE.md", "@AGENTS.md and @docs/guide.md\n"),
+        (
+            ".cursor/rules/a.mdc",
+            "[index](mdc:src/index.ts) and `npm run e2e`\n",
+        ),
+        (
+            ".github/copilot-instructions.md",
+            "[ci](workflows/ci.yml) and [index](../src/index.ts)\n",
+        ),
+    ]);
+    assert_eq!(
+        check(dir.path()),
+        (0, "0 errors, 0 suggestions\nscore: 100/100\n".to_owned())
+    );
+}
+
+#[test]
+fn broken_mentions_relative_to_the_instruction_file_fail() {
+    for (file, text, problem) in [
+        (
+            "packages/x/AGENTS.md",
+            "[a](docs/a.md)",
+            "`packages/x/docs/a.md` does not exist",
+        ),
+        (
+            "packages/x/AGENTS.md",
+            "`../y/a.ts`",
+            "`packages/y/a.ts` does not exist",
+        ),
+        // Claude Code reads an import only from the directory of the file.
+        (
+            "packages/x/CLAUDE.md",
+            "@src/index.ts",
+            "`packages/x/src/index.ts` does not exist",
+        ),
+        ("GEMINI.md", "@docs/a.md", "`docs/a.md` does not exist"),
+        (
+            ".cursor/rules/a.mdc",
+            "[a](mdc:src/a.ts)",
+            "`src/a.ts` does not exist",
+        ),
+    ] {
+        let (code, report) = check(repo(&[(file, text)]).path());
+        let expected = format!("{file}:1: error: {problem}");
+        assert!(report.contains(&expected), "{expected}: {report}");
+        assert_eq!(code, 1, "{file}");
+    }
+}
+
+#[test]
+fn a_script_of_an_unrelated_package_is_a_suggestion() {
+    let dir = repo(&[
+        ("packages/x/AGENTS.md", "Run `npm run e2e`.\n"),
+        ("packages/y/package.json", r#"{"scripts": {"e2e": "x"}}"#),
+    ]);
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 0, "{report}");
+    let expected = "packages/x/AGENTS.md:1: suggestion: only the package.json of another \
+                    directory defines `e2e`";
+    assert!(report.contains(expected), "{report}");
+}
+
+#[test]
+fn reports_invisible_characters_in_every_instruction_file() {
+    let dir = repo(&[(".cursorrules", "read\u{202E}this\n")]);
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 1);
+    assert!(
+        report.contains(".cursorrules:1: error: invisible"),
+        "{report}"
+    );
+}

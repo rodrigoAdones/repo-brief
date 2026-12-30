@@ -56,7 +56,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 | | Error | Suggestion |
 | --- | --- | --- |
 | Generated block | `AGENTS.md` is missing, or the block differs from a new scan | `AGENTS.md` has no block |
-| Links and `@` imports of `CLAUDE.md` | The file does not exist | |
+| Links, and `@` imports of `CLAUDE.md` and `GEMINI.md` | The file does not exist | |
 | Paths in code format | It ends in `/` or a known extension, and its first directory exists | Any other text that looks like a path |
 | Invisible characters | Tag characters, controls that change the direction of the text, and series of different variation selectors | Zero-width spaces and others that often arrive by copy and paste |
 | Scripts in code format or shell blocks | No manifest defines it, for npm, pnpm, Composer, Make and Just | The same for Yarn and Bun, which also run installed programs |
@@ -64,9 +64,12 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 | What CI runs | | The repository has a command for its tests or its linter, and CI does not run them on pull requests |
 | Environment variables | | The code needs one that `.env.example` does not mention |
 
+- Besides the `AGENTS.md` and `CLAUDE.md` of the root, it reads those of any other directory, `GEMINI.md`, `.github/copilot-instructions.md`, `.cursorrules` and the `.mdc` files in `.cursor/rules/`. It only looks for broken mentions and invisible characters there, and the levels are the same as in the root. Symbolic links, files in `.gitignore` and those in directories of samples or templates are skipped.
+- In those files, a link can be relative to the file or to the root. An import must be relative to the file, because that is how the agents read it. A link such as `/guides/start` is taken for a page of a site.
+- A script passes if a manifest defines it in the directory of the file, in one inside it or in one that contains it. If only another package defines it, that is a suggestion.
 - A path passes if it exists relative to any directory, because text about a package often uses paths relative to it. Paths in `.gitignore`, usual output directories and names such as `your-page` are not checked.
 - Paths and scripts in code format are not checked in a line that says that something is gone, with words such as "no longer" or "does not exist".
-- Invisible characters are looked for in the whole of both files, also in comments and in the generated block, because a model reads them. The report gives their code points, such as `U+202E`, and never the characters.
+- Invisible characters are looked for in the whole of each file, also in comments and in the generated block, because a model reads them. The report gives their code points, such as `U+202E`, and never the characters.
 - They pass where normal text needs them: in emoji, in the flags of England, Scotland and Wales, after letters of scripts such as Arabic, Hindi or Thai, in lines with Arabic or Hebrew for the direction marks, and as a byte order mark at the start of the file.
 - PHPStan and Psalm count as linters for PHP. A Node.js project with the configuration of ESLint, Biome or Oxlint has a linter, even without a script for it.
 - A library that keeps its lockfile in `.gitignore` does not need one. It is a library if `package.json` has `files` and is not private, or if `composer.json` has no other `type`.
@@ -128,4 +131,5 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - `check` does not see the conditions of a job, such as `if: github.event_name == 'push'`, nor the rules of GitLab, so a check that never runs on pull requests can count as if it did. In a monorepo, running the tests of one package is enough.
 - `check` does not suggest a linter for Java, Kotlin, .NET and the languages known only from CI, so lacking one costs no points there.
 - Invisible characters that a text could need are accepted by the character next to them, so a few of them could still be spread over text in Arabic or Hindi, or over emoji.
-- `check` reads only the `AGENTS.md` and `CLAUDE.md` of the root.
+- `check` does not compare the generated block of an `AGENTS.md` outside the root with a new scan.
+- `check` can take a path of another repository for a broken one, if its first directory also exists here.
