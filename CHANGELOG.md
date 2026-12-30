@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Added
 
 - `repo-brief check --format github` shows each finding on its line of the pull request, through the annotations of GitHub Actions. It needs no app, token or network.
@@ -15,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `repo-brief check` also reads the `AGENTS.md` and `CLAUDE.md` of other directories, `GEMINI.md`, `.github/copilot-instructions.md`, `.cursorrules` and `.cursor/rules/*.mdc`. Paths, links and scripts that do not exist are errors there too, so a repository that passes today can start to fail.
 - The score says "errors in the instructions" instead of "outdated instructions", because it now includes invisible characters. It still costs 10 points.
 
-### Fixed
+### Security
 
 - Directories and files with invisible characters in their name no longer reach `AGENTS.md`, where the name could hide an instruction.
 
@@ -77,7 +79,8 @@ First version.
 - `--claude` to make `CLAUDE.md` import `AGENTS.md`.
 - `--dry-run` to print the result without writing it.
 
-[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.1.0...v0.2.0
