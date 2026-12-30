@@ -8,10 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `repo-brief check --format github` shows each finding on its line of the pull request, through the annotations of GitHub Actions. It needs no app, token or network.
 - `repo-brief check` suggests running the tests and the linter in CI when no pull request does it, for example when the only workflow deploys. It says nothing if CI runs something that it cannot follow, and the score does not change.
-- `repo-brief check` finds invisible characters in `AGENTS.md` and `CLAUDE.md`. The ones that can hide an instruction, such as tag characters and direction overrides, are errors. Zero-width spaces and the like are suggestions. Emoji and languages that need such characters are accepted.
+- `repo-brief check` finds invisible characters in the instruction files. The ones that can hide an instruction, such as tag characters and direction overrides, are errors. Zero-width spaces and the like are suggestions. Emoji and languages that need such characters are accepted.
 
 ### Changed
 
+- `repo-brief check` also reads the `AGENTS.md` and `CLAUDE.md` of other directories, `GEMINI.md`, `.github/copilot-instructions.md`, `.cursorrules` and `.cursor/rules/*.mdc`. Paths, links and scripts that do not exist are errors there too, so a repository that passes today can start to fail.
 - The score says "errors in the instructions" instead of "outdated instructions", because it now includes invisible characters. It still costs 10 points.
 
 ### Fixed

@@ -27,7 +27,8 @@ pub fn report(
         for (index, finding) in findings.iter().filter(|f| f.level == level).enumerate() {
             let place = finding
                 .place
-                .map(|(file, line)| (format!("{prefix}{file}"), line));
+                .as_ref()
+                .map(|(file, line)| (format!("{prefix}{file}"), *line));
             let mut message = finding.message.clone();
             // The log shows only the message, so without an annotation the place would be lost.
             if index >= MAX_ANNOTATIONS
