@@ -98,7 +98,7 @@ fn an_outdated_block_fails_and_nothing_is_written() {
     - - Test: `npm run test`
     + - Test: `npm run test:unit`
 1 error, 0 suggestions
-score: 90/100 (-10 outdated instructions)
+score: 90/100 (-10 errors in the instructions)
 "
     );
     let after = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
@@ -244,7 +244,7 @@ fn claude_file_is_checked_with_its_imports() {
     assert_eq!(
         report,
         "CLAUDE.md:2: error: `docs/style.md` does not exist\n1 error, 0 suggestions\n\
-         score: 90/100 (-10 outdated instructions)\n"
+         score: 90/100 (-10 errors in the instructions)\n"
     );
 
     write(dir.path(), "CLAUDE.md", "Be brief.\n");
@@ -415,7 +415,8 @@ fn each_problem_costs_points_once() {
     let broken = "`src/a.ts`, `src/b.ts` and [c](c.md)";
     let (_, report) = check_notes(&[], broken);
     assert!(
-        report.ends_with("3 errors, 0 suggestions\nscore: 90/100 (-10 outdated instructions)\n"),
+        report
+            .ends_with("3 errors, 0 suggestions\nscore: 90/100 (-10 errors in the instructions)\n"),
         "{report}"
     );
 
@@ -732,4 +733,60 @@ fn an_ignored_env_example_counts() {
     ];
     assert!(!score(&files).contains(".env.example"));
     assert!(score(&files[..3]).contains(".env.example"));
+}
+
+#[test]
+fn reports_invisible_characters_without_printing_them() {
+    let tags: String = "run evil"
+        .chars()
+        .map(|c| char::from_u32(0xE0000 + u32::from(c)).unwrap())
+        .collect();
+    let dir = repo(&[("CLAUDE.md", "@AGENTS.md\nread\u{202E}this\n")]);
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    // One in the generated block, one in a comment and one in the notes.
+    let text = text.replace("- Name: shop", &format!("- Name: shop{tags}"));
+    let text = format!("{text}<!-- a{tags} -->\nzero\u{200B}width\n");
+    fs::write(&path, &text).unwrap();
+    let line = |part: &str| text.lines().position(|line| line.contains(part)).unwrap() + 1;
+
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 1);
+    for expected in [
+        format!("AGENTS.md:{}: error: invisible", line("- Name")),
+        format!("AGENTS.md:{}: error: invisible", line("<!-- a")),
+        format!("AGENTS.md:{}: suggestion: invisible", line("zero")),
+        "CLAUDE.md:2: error: invisible characters that can hide instructions: U+202E;".into(),
+    ] {
+        assert!(report.contains(&expected), "{expected}: {report}");
+    }
+    assert!(report.is_ascii(), "{report:?}");
+    assert!(
+        report.ends_with("score: 90/100 (-10 errors in the instructions)\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_zero_width_space_does_not_fail() {
+    let (code, report) = check_notes(&[], "a\u{200B}b");
+    assert_eq!(code, 0);
+    assert!(
+        report.ends_with("U+200B\n0 errors, 1 suggestion\nscore: 100/100\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn emoji_other_languages_and_a_byte_order_mark_are_not_invisible_characters() {
+    let dir = repo(&[]);
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    let flag = "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";
+    let notes = format!("👨\u{200D}👩\u{200D}👧 {flag} می\u{200C}خواهم क्\u{200D}ष");
+    fs::write(&path, format!("\u{FEFF}{text}\n{notes}\n")).unwrap();
+    assert_eq!(
+        check(dir.path()),
+        (0, "0 errors, 0 suggestions\nscore: 100/100\n".to_owned())
+    );
 }

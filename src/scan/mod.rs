@@ -20,6 +20,8 @@ use std::path::Path;
 use anyhow::Result;
 use ignore::WalkBuilder;
 
+use crate::hidden;
+
 pub use pull_requests::possible_checks;
 
 /// Dependency and build output directories, skipped even when they are not in .gitignore.
@@ -386,6 +388,7 @@ pub fn is_safe(text: &str) -> bool {
         && !text
             .chars()
             .any(|c| c.is_control() || matches!(c, '`' | '<' | '>' | '\u{2028}' | '\u{2029}'))
+        && hidden::find(text).is_empty()
 }
 
 /// Stricter than `is_safe`: the name ends up inside a shell command.

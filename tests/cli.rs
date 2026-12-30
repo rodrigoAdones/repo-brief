@@ -838,3 +838,16 @@ fn scripts_that_publish_are_not_listed() {
         assert!(!text.contains(left_out), "{left_out} is in {text}");
     }
 }
+
+// Windows does not allow every one of these names.
+#[cfg(unix)]
+#[test]
+fn names_with_invisible_characters_are_left_out() {
+    let text = agents(&[
+        ("sr\u{202E}c/a.rs", ""),
+        ("do\u{E0072}\u{E0075}\u{E006E}cs/a.rs", ""),
+        ("good/a.rs", ""),
+    ]);
+    assert!(text.contains("`good/`"), "{text}");
+    assert!(text.is_ascii(), "{text:?}");
+}

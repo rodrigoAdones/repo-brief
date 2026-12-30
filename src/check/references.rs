@@ -64,7 +64,7 @@ pub fn check(repo: &Repo, file: &'static str, text: &str) -> Vec<Finding> {
             if seen.insert((index, message.clone())) {
                 let finding = Finding::new(level, message).at(file, Some(index + 1));
                 findings.push(match level {
-                    Level::Error => finding.costs(Loss::Outdated),
+                    Level::Error => finding.costs(Loss::Instructions),
                     Level::Suggestion => finding,
                 });
             }

@@ -72,13 +72,13 @@ AGENTS.md: error: the generated block is out of date; run `repo-brief` to update
 AGENTS.md:31: error: `src/auth/login.ts` does not exist
 suggestion: no linter found; add a `lint` script to `package.json`, for example with ESLint
 2 errors, 1 suggestion
-score: 75/100 (-15 linter, -10 outdated instructions)
+score: 75/100 (-15 linter, -10 errors in the instructions)
 ```
 
-- **Errors** are an `AGENTS.md` that is missing or out of date, and links, paths in code format and scripts, such as `npm run e2e`, that no longer exist. It reads the text you wrote in `AGENTS.md` and `CLAUDE.md`.
-- **Suggestions** never fail. They are mentions that may not be paths, and what the repository lacks: tests, a command to run them, linter, CI, lockfile, language version or `.env.example`. They say when CI does not run the tests or the linter on pull requests, and also list the environment variables that the code needs and `.env.example` does not mention.
+- **Errors** are an `AGENTS.md` that is missing or out of date, and links, paths in code format and scripts, such as `npm run e2e`, that no longer exist. It reads the text you wrote in `AGENTS.md` and `CLAUDE.md`. Invisible characters that can hide an instruction from the people who review those files are errors too.
+- **Suggestions** never fail. They are mentions that may not be paths, invisible characters that often arrive by copy and paste, and what the repository lacks: tests, a command to run them, linter, CI, lockfile, language version or `.env.example`. They say when CI does not run the tests or the linter on pull requests, and also list the environment variables that the code needs and `.env.example` does not mention.
 
-The **score** says how ready the repository is for an agent. It starts at 100 and loses points when these are missing: tests (25), `AGENTS.md` (20), linter (15), CI (15), lockfile (5), language version (5) and `.env.example` (5). Outdated instructions cost 10. A test command without any test does not count. [The scope](docs/v1-scope.md#how-the-score-works) explains the details.
+The **score** says how ready the repository is for an agent. It starts at 100 and loses points when these are missing: tests (25), `AGENTS.md` (20), linter (15), CI (15), lockfile (5), language version (5) and `.env.example` (5). Errors in the instructions cost 10. A test command without any test does not count. [The scope](docs/v1-scope.md#how-the-score-works) explains the details.
 
 The score alone never fails. To require a minimum, use `--min-score`:
 
