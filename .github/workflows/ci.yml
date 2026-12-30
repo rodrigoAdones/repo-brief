@@ -20,7 +20,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: cargo run --locked -- check
+      - run: cargo run --locked -- check --format github
 
   # Keep this version equal to rust-version in Cargo.toml.
   minimum-rust:

@@ -78,6 +78,16 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - A missing check is reported only when everything that CI runs is known. An external workflow, an unknown action or tool, a script such as `./build.sh`, `docker build` or a CI service that is not read could run it, so `check` then says nothing.
 - Exit codes: 0 without errors, 1 with errors or a score below `--min-score`, 2 when the check cannot run.
 
+### How `--format github` works
+
+GitHub Actions turns some lines of the output into annotations on the files of the pull request, such as `::error file=AGENTS.md,line=31::...`. Errors become `error`, suggestions `notice`, and what the scan could not read `warning`.
+
+- **It is never turned on by itself**, not even when `GITHUB_ACTIONS` is set, because the output must depend only on the repository and the options.
+- **A finding without a file**, such as a missing linter, is shown only in the summary of the run. One about a whole file has no line.
+- **Paths start at the root of the Git repository**, also when `check` runs on a directory inside it. That is the closest directory above with a `.git`; without one, paths start at the checked directory.
+- **Text from the repository is escaped**, so a hostile repository cannot write commands of its own.
+- **GitHub keeps 10 annotations of each kind per step.** The findings after those say their file and line in the message, because they are only in the log.
+
 ## How the score works
 
 `check` starts at 100 and subtracts points for what it already reports. The last line says what was lost, so there is no hidden rule and the way to raise the score is always on screen.
@@ -104,7 +114,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 
 ## Left for later
 
-- History of the score, and formats that other programs can read.
+- History of the score, and other formats that programs can read, such as JSON or SARIF.
 - Cursor rules and formats for other agents.
 - Refining the text with the user's own AI.
 - GitHub app and a version for teams.
