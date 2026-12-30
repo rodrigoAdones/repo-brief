@@ -5,6 +5,7 @@
 //! the same facts with what the repository already has, and writes nothing.
 
 mod check;
+mod hidden;
 mod output;
 mod render;
 mod scan;

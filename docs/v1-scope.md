@@ -41,7 +41,7 @@ One block between markers with those facts and a reminder to run the checks befo
 | It exists and has the block | Replaces only the block |
 | It exists without the block | Changes nothing and exits with an error; with `--append` it adds the block at the end |
 
-The result has no dates or local paths, so the same repository always gives the same file.
+Names of files and directories with invisible characters are left out. The result has no dates or local paths, so the same repository always gives the same file.
 
 ## How `--claude` works
 
@@ -58,6 +58,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 | Generated block | `AGENTS.md` is missing, or the block differs from a new scan | `AGENTS.md` has no block |
 | Links and `@` imports of `CLAUDE.md` | The file does not exist | |
 | Paths in code format | It ends in `/` or a known extension, and its first directory exists | Any other text that looks like a path |
+| Invisible characters | Tag characters, controls that change the direction of the text, and series of different variation selectors | Zero-width spaces and others that often arrive by copy and paste |
 | Scripts in code format or shell blocks | No manifest defines it, for npm, pnpm, Composer, Make and Just | The same for Yarn and Bun, which also run installed programs |
 | Tests, linter, CI, lockfile, language version, `.env.example` | | There is no sign of it |
 | What CI runs | | The repository has a command for its tests or its linter, and CI does not run them on pull requests |
@@ -65,6 +66,8 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 
 - A path passes if it exists relative to any directory, because text about a package often uses paths relative to it. Paths in `.gitignore`, usual output directories and names such as `your-page` are not checked.
 - Paths and scripts in code format are not checked in a line that says that something is gone, with words such as "no longer" or "does not exist".
+- Invisible characters are looked for in the whole of both files, also in comments and in the generated block, because a model reads them. The report gives their code points, such as `U+202E`, and never the characters.
+- They pass where normal text needs them: in emoji, in the flags of England, Scotland and Wales, after letters of scripts such as Arabic, Hindi or Thai, in lines with Arabic or Hebrew for the direction marks, and as a byte order mark at the start of the file.
 - PHPStan and Psalm count as linters for PHP. A Node.js project with the configuration of ESLint, Biome or Oxlint has a linter, even without a script for it.
 - A library that keeps its lockfile in `.gitignore` does not need one. It is a library if `package.json` has `files` and is not private, or if `composer.json` has no other `type`.
 - `.env.example` is suggested only when the code reads a variable and `.gitignore` covers `.env`.
@@ -85,7 +88,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 | No `AGENTS.md` | 20 |
 | No linter | 15 |
 | No CI | 15 |
-| Outdated instructions: the generated block, or a link, path or script that is an error in the table above | 10 |
+| Errors in the instructions: an outdated block, or a link, path, script or invisible character that is an error in the table above | 10 |
 | No lockfile | 5 |
 | No language version | 5 |
 | No `.env.example` | 5 |
@@ -124,4 +127,5 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - One test is enough for `check`: it does not measure coverage, nor whether every package of a monorepo has tests. Rust examples in documentation are not counted.
 - `check` does not see the conditions of a job, such as `if: github.event_name == 'push'`, nor the rules of GitLab, so a check that never runs on pull requests can count as if it did. In a monorepo, running the tests of one package is enough.
 - `check` does not suggest a linter for Java, Kotlin, .NET and the languages known only from CI, so lacking one costs no points there.
+- Invisible characters that a text could need are accepted by the character next to them, so a few of them could still be spread over text in Arabic or Hindi, or over emoji.
 - `check` reads only the `AGENTS.md` and `CLAUDE.md` of the root.

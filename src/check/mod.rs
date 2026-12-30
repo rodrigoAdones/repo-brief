@@ -14,6 +14,7 @@ use std::ops::Range;
 
 use anyhow::Result;
 
+use crate::hidden;
 use crate::output::{self, AGENTS, CLAUDE};
 use crate::render;
 use crate::scan::{Brief, Repo};
@@ -74,6 +75,7 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
             .costs(Loss::Agents),
         ),
         Some(agents) => {
+            findings.extend(invisible(AGENTS, &agents.text));
             let hand_written = match agents.block {
                 Some(block) => {
                     findings.extend(outdated(&agents.text[block.clone()], &render::block(brief)));
@@ -94,6 +96,7 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
         }
     }
     if let Some(text) = output::read_claude(repo.root)? {
+        findings.extend(invisible(CLAUDE, &text));
         findings.extend(references::check(repo, CLAUDE, &text));
     }
     if output::claude_hides_agents(repo.root) {
@@ -157,6 +160,34 @@ pub fn report(findings: &[Finding], score: Option<&Score>, minimum: Option<u8>) 
     out
 }
 
+/// Looks at the whole file, because a model also reads the comments and the generated block.
+fn invisible(file: &'static str, text: &str) -> Vec<Finding> {
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    let mut findings = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let found = hidden::find(line);
+        if !found.dangerous.is_empty() {
+            let message = format!(
+                "invisible characters that can hide instructions: {}; remove them",
+                hidden::names(&found.dangerous)
+            );
+            findings.push(
+                Finding::new(Level::Error, message)
+                    .at(file, Some(index + 1))
+                    .costs(Loss::Instructions),
+            );
+        }
+        if !found.doubtful.is_empty() {
+            let message = format!(
+                "invisible characters, often from copy and paste: {}",
+                hidden::names(&found.doubtful)
+            );
+            findings.push(Finding::new(Level::Suggestion, message).at(file, Some(index + 1)));
+        }
+    }
+    findings
+}
+
 /// Compares lines, so a checkout with Windows line endings is not a difference.
 fn outdated(current: &str, block: &str) -> Option<Finding> {
     let expected = format!("{}\n{block}{}", output::START, output::END);
@@ -168,7 +199,10 @@ fn outdated(current: &str, block: &str) -> Option<Finding> {
             .filter(|line| !other.lines().any(|known| known == *line))
             // The text comes from the repository and ends up in a terminal.
             .map(|line| {
-                let line: String = line.chars().filter(|c| !c.is_control()).collect();
+                let line: String = line
+                    .chars()
+                    .filter(|c| !c.is_control() && !hidden::is_invisible(*c))
+                    .collect();
                 format!("{sign} {line}")
             })
             .collect::<Vec<_>>()
@@ -185,7 +219,7 @@ fn outdated(current: &str, block: &str) -> Option<Finding> {
         "the generated block is out of date; run `repo-brief` to update it",
     )
     .at(AGENTS, None)
-    .costs(Loss::Outdated);
+    .costs(Loss::Instructions);
     finding.details = details;
     Some(finding)
 }

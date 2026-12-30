@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - `repo-brief check` suggests running the tests and the linter in CI when no pull request does it, for example when the only workflow deploys. It says nothing if CI runs something that it cannot follow, and the score does not change.
+- `repo-brief check` finds invisible characters in `AGENTS.md` and `CLAUDE.md`. The ones that can hide an instruction, such as tag characters and direction overrides, are errors. Zero-width spaces and the like are suggestions. Emoji and languages that need such characters are accepted.
+
+### Changed
+
+- The score says "errors in the instructions" instead of "outdated instructions", because it now includes invisible characters. It still costs 10 points.
+
+### Fixed
+
+- Directories and files with invisible characters in their name no longer reach `AGENTS.md`, where the name could hide an instruction.
 
 ## [0.4.0] - 2026-12-28
 
