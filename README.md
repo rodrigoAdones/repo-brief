@@ -99,6 +99,14 @@ In GitHub Actions, pin the version, because a newer one can generate a different
 
 Put it after `actions/checkout`. The file is for x64 Linux runners, such as `ubuntu-latest`. On macOS or ARM64 Linux, use the name of that file from [Install](#install).
 
+To see each finding on its line of the pull request, instead of looking for it in the log, use a version later than 0.4.0 and add `--format github`:
+
+```sh
+repo-brief check --format github
+```
+
+It prints [workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands), so it needs no app, token or network. Errors are shown as errors and suggestions as notices.
+
 The exit code is 2 when the check cannot run, for example because the markers are damaged.
 
 ### CLAUDE.md

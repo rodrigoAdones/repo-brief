@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use output::Change;
 
@@ -44,7 +44,30 @@ enum Task {
         /// Fail when the readiness score is lower than this
         #[arg(long, value_name = "SCORE", value_parser = clap::value_parser!(u8).range(0..=100))]
         min_score: Option<u8>,
+
+        /// How to print the result
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Format {
+    /// For people
+    Text,
+    /// For GitHub Actions, which shows each finding on its line of the pull request
+    Github,
+}
+
+impl Format {
+    /// Prints a line to the error output. On GitHub it is a command too, because the text can
+    /// come from the repository and the runner looks for commands in all the output.
+    fn log(self, level: &str, message: &str) {
+        match self {
+            Format::Text => eprintln!("{level}: {message}"),
+            Format::Github => eprintln!("{}", check::github::command(level, None, message)),
+        }
+    }
 }
 
 #[derive(Args)]
@@ -69,15 +92,20 @@ struct Write {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     // The code for "cannot run" differs in `check`, where 1 means that it found errors.
-    let (result, failure) = match &cli.task {
-        Some(Task::Check { path, min_score }) => (check(path, *min_score), ExitCode::from(2)),
+    let (result, failure, format) = match &cli.task {
+        Some(Task::Check {
+            path,
+            min_score,
+            format,
+        }) => (check(path, *min_score, *format), ExitCode::from(2), *format),
         None => (
             write(&cli.write).map(|()| ExitCode::SUCCESS),
             ExitCode::FAILURE,
+            Format::Text,
         ),
     };
     result.unwrap_or_else(|error| {
-        eprintln!("error: {error:#}");
+        format.log("error", &format!("{error:#}"));
         failure
     })
 }
@@ -92,15 +120,19 @@ fn open(path: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
-fn check(path: &Path, min_score: Option<u8>) -> Result<ExitCode> {
+fn check(path: &Path, min_score: Option<u8>, format: Format) -> Result<ExitCode> {
     let root = open(path)?;
     let (repo, brief) = scan::scan(&root)?;
     for warning in &brief.warnings {
-        eprintln!("warning: {warning}");
+        format.log("warning", warning);
     }
     let findings = check::run(&repo, &brief)?;
     let score = check::Score::new(&brief, &findings);
-    print!("{}", check::report(&findings, score.as_ref(), min_score));
+    let report = match format {
+        Format::Text => check::report(&findings, score.as_ref(), min_score),
+        Format::Github => check::github::report(&root, &findings, score.as_ref(), min_score),
+    };
+    print!("{report}");
     let too_low = match (&score, min_score) {
         (Some(score), Some(minimum)) => score.value() < minimum,
         (None, Some(_)) => bail!("there is no score to compare, because no project was recognized"),

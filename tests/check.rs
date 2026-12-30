@@ -918,3 +918,92 @@ fn reports_invisible_characters_in_every_instruction_file() {
         "{report}"
     );
 }
+
+/// Exit code, output and errors of `check --format github`.
+fn check_github(root: &Path, options: &[&str]) -> (i32, String, String) {
+    let mut args = vec!["check", root.to_str().unwrap(), "--format", "github"];
+    args.extend(options);
+    let output = run(&args);
+    (
+        output.status.code().unwrap(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn github_shows_findings_on_their_line() {
+    let dir = repo(&[]);
+    write(dir.path(), "CLAUDE.md", "@AGENTS.md\n\nSee `src/old.ts`.\n");
+    write(dir.path(), "packages/x/AGENTS.md", "`src/old.ts`\n");
+    fs::remove_file(dir.path().join("package-lock.json")).unwrap();
+    let (code, report, _) = check_github(dir.path(), &["--min-score", "90"]);
+    assert_eq!(code, 1);
+    let lines: Vec<_> = report.lines().collect();
+    assert!(lines.contains(&"::error file=CLAUDE.md,line=3::`src/old.ts` does not exist"));
+    assert!(
+        lines.contains(&"::error file=packages/x/AGENTS.md,line=1::`src/old.ts` does not exist")
+    );
+    assert!(lines.iter().any(|line| line.starts_with("::notice::")));
+    assert_eq!(
+        lines.last(),
+        Some(&"::error::the score is below the minimum of 90")
+    );
+}
+
+#[test]
+fn github_paths_start_at_the_git_repository() {
+    let dir = repo(&[]);
+    write(dir.path(), "a, b/web/CLAUDE.md", "[a](old.md)\n");
+    fs::create_dir(dir.path().join(".git")).unwrap();
+    let (_, report, _) = check_github(&dir.path().join("a, b/web"), &[]);
+    assert!(
+        report.contains("::error file=a%2C b/web/CLAUDE.md,line=1::`old.md` does not exist\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn github_gets_no_commands_from_the_repository() {
+    let dir = repo(&[]);
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    // A link decodes `%0A`, and a change of the block is copied to the report.
+    let text = text.replace("- Test:", "::stop-commands::x 100%0A::error::y\n- Test:");
+    let links = "[a](b%0A::stop-commands::x.md) [a](%25/b.md) [a](b%0Ac.md)";
+    fs::write(&path, format!("{text}\n{links}\n")).unwrap();
+    // The name of a file that cannot be read reaches the warnings.
+    write(dir.path(), "##[add-mask]x/package.json", "{");
+    let (code, report, errors) = check_github(dir.path(), &[]);
+    assert_eq!(code, 1);
+    for line in report.lines().chain(errors.lines()) {
+        assert!(
+            ["::error", "::notice", "::warning", "score: "]
+                .iter()
+                .any(|start| line.starts_with(start))
+                || line.ends_with("suggestions"),
+            "{line}"
+        );
+    }
+    assert!(report.contains("%0A- ::stop-commands::x 100%250A::error::y"));
+    assert!(errors.contains("::warning::cannot parse ##[add-mask]x/package.json"));
+}
+
+#[test]
+fn github_keeps_the_place_of_what_it_does_not_annotate() {
+    let dir = repo(&[]);
+    let links = "[a](old.md)\n".repeat(11);
+    write(dir.path(), "CLAUDE.md", &format!("@AGENTS.md\n{links}"));
+    let (_, report, _) = check_github(dir.path(), &[]);
+    assert!(report.contains("line=11::`old.md` does not exist\n"));
+    assert!(report.contains("line=12::CLAUDE.md:12: `old.md` does not exist\n"));
+}
+
+#[test]
+fn github_also_shows_why_the_check_cannot_run() {
+    let dir = repo(&[]);
+    write(dir.path(), "AGENTS.md", "<!-- repo-brief:start -->\n");
+    let (code, _, errors) = check_github(dir.path(), &[]);
+    assert_eq!(code, 2);
+    assert!(errors.starts_with("::error::AGENTS.md has incomplete"));
+}

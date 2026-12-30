@@ -5,6 +5,7 @@
 
 mod env;
 mod gaps;
+pub mod github;
 mod instructions;
 mod references;
 mod score;
@@ -150,23 +151,37 @@ pub fn report(findings: &[Finding], score: Option<&Score>, minimum: Option<u8>) 
             let _ = writeln!(out, "    {detail}");
         }
     }
+    let (summary, too_low) = summary(findings, score, minimum);
+    out.push_str(&summary);
+    if let Some(too_low) = too_low {
+        let _ = writeln!(out, "{too_low}");
+    }
+    out
+}
+
+/// The last lines of the report, and a note if the score is below the minimum.
+fn summary(
+    findings: &[Finding],
+    score: Option<&Score>,
+    minimum: Option<u8>,
+) -> (String, Option<String>) {
     let count = |level, name: &str| {
         let count = findings.iter().filter(|f| f.level == level).count();
         format!("{count} {name}{}", if count == 1 { "" } else { "s" })
     };
-    let _ = writeln!(
-        out,
-        "{}, {}",
+    let mut out = format!(
+        "{}, {}\n",
         count(Level::Error, "error"),
         count(Level::Suggestion, "suggestion")
     );
-    if let Some(score) = score {
-        let _ = writeln!(out, "score: {score}");
-        if let Some(minimum) = minimum.filter(|minimum| score.value() < *minimum) {
-            let _ = writeln!(out, "the score is below the minimum of {minimum}");
-        }
-    }
-    out
+    let Some(score) = score else {
+        return (out, None);
+    };
+    let _ = writeln!(out, "score: {score}");
+    let too_low = minimum
+        .filter(|minimum| score.value() < *minimum)
+        .map(|minimum| format!("the score is below the minimum of {minimum}"));
+    (out, too_low)
 }
 
 /// Looks at the whole file, because a model also reads the comments and the generated block.
