@@ -57,6 +57,8 @@ enum Format {
     Text,
     /// For GitHub Actions, which shows each finding on its line of the pull request
     Github,
+    /// For programs, as one JSON object
+    Json,
 }
 
 impl Format {
@@ -64,7 +66,7 @@ impl Format {
     /// come from the repository and the runner looks for commands in all the output.
     fn log(self, level: &str, message: &str) {
         match self {
-            Format::Text => eprintln!("{level}: {message}"),
+            Format::Text | Format::Json => eprintln!("{level}: {message}"),
             Format::Github => eprintln!("{}", check::github::command(level, None, message)),
         }
     }
@@ -131,6 +133,7 @@ fn check(path: &Path, min_score: Option<u8>, format: Format) -> Result<ExitCode>
     let report = match format {
         Format::Text => check::report(&findings, score.as_ref(), min_score),
         Format::Github => check::github::report(&root, &findings, score.as_ref(), min_score),
+        Format::Json => check::json::report(&findings, score.as_ref())?,
     };
     print!("{report}");
     let too_low = match (&score, min_score) {

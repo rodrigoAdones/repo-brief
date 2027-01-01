@@ -9,7 +9,7 @@ use std::fs;
 
 use toml::Table;
 
-use super::{Finding, Level};
+use super::{Finding, Kind, Level};
 use crate::output::AGENTS;
 use crate::scan::{Repo, ancestors, is_sample, join};
 
@@ -58,7 +58,10 @@ pub fn check(repo: &Repo) -> Vec<Finding> {
             "{size}, and Codex stops reading at {limit} ({source}); {advice} or move details to \
              files that the text mentions"
         );
-        findings.push(Finding::new(Level::Suggestion, message).at(&join(dir, file), None));
+        findings.push(
+            Finding::new(Level::Suggestion, Kind::InstructionsTooLong, message)
+                .at(&join(dir, file), None),
+        );
     }
     findings
 }

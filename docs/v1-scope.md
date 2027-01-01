@@ -93,6 +93,14 @@ GitHub Actions turns some lines of the output into annotations on the files of t
 - **Text from the repository is escaped**, so a hostile repository cannot write commands of its own.
 - **GitHub keeps 10 annotations of each kind per step.** The findings after those say their file and line in the message, because they are only in the log.
 
+### How `--format json` works
+
+It prints the score and the findings as one JSON object, described in [its own document](json-format.md).
+
+- **Each kind of finding has a stable `id`**, because the messages are for people and change between versions.
+- **Only the JSON goes to standard output.** Warnings and the reason why the check cannot run are text in the error output.
+- **It has nothing that the other formats lack**, and the exit codes are the same.
+
 ## How the score works
 
 `check` starts at 100 and subtracts points for what it already reports. The last line says what was lost, so there is no hidden rule and the way to raise the score is always on screen.
@@ -119,7 +127,7 @@ GitHub Actions turns some lines of the output into annotations on the files of t
 
 ## Left for later
 
-- History of the score, and other formats that programs can read, such as JSON or SARIF.
+- History of the score, and other formats that programs can read, such as SARIF.
 - Cursor rules and formats for other agents.
 - Refining the text with the user's own AI.
 - GitHub app and a version for teams.

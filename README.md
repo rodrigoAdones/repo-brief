@@ -107,6 +107,12 @@ repo-brief check --format github
 
 It prints [workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands), so it needs no app, token or network. Errors are shown as errors and suggestions as notices.
 
+For scripts, dashboards and agents, versions after 0.5.0 have `--format json`. It prints one JSON object with the score and the findings, and [its format](docs/json-format.md) is documented:
+
+```sh
+repo-brief check --format json
+```
+
 The exit code is 2 when the check cannot run, for example because the markers are damaged.
 
 ### CLAUDE.md

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use super::references::is_ignored;
-use super::{Finding, Level};
+use super::{Finding, Kind, Level};
 use crate::scan::{Brief, Repo, ancestors, is_sample};
 
 const EXAMPLE: &str = ".env.example";
@@ -219,6 +219,7 @@ pub fn undocumented(repo: &Repo, brief: &Brief) -> Vec<Finding> {
             let example: String = example.chars().filter(|c| !c.is_control()).collect();
             let mut finding = Finding::new(
                 Level::Suggestion,
+                Kind::UndocumentedVariables,
                 format!(
                     "the code reads {count} environment variable{} that `{example}` does not \
                      mention; add the name{0}, without secrets",
