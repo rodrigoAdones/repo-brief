@@ -8,6 +8,7 @@ mod gaps;
 pub mod github;
 mod instructions;
 pub mod json;
+mod managers;
 mod references;
 mod score;
 mod size;
@@ -24,6 +25,7 @@ use crate::hidden;
 use crate::output::{self, AGENTS, CLAUDE};
 use crate::render;
 use crate::scan::{Brief, Repo};
+use managers::Manager;
 use references::Scripts;
 use score::Loss;
 pub use score::Score;
@@ -52,6 +54,7 @@ pub enum Kind {
     MissingPath,
     MissingScript,
     ScriptInOtherDirectory,
+    OtherPackageManager,
     MissingTests,
     MissingTestCommand,
     MissingLinter,
@@ -101,6 +104,14 @@ impl Finding {
 
 pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
     let scripts = Scripts::read(repo);
+    let manager = Manager::read(repo);
+    let mentions = |file: &str, text: &str| {
+        let mut findings = references::check(repo, &scripts, file, text);
+        if let Some(manager) = &manager {
+            findings.extend(manager.check(&scripts, file, text));
+        }
+        findings
+    };
     let mut findings = Vec::new();
     match output::read_agents(repo.root)? {
         None => findings.push(
@@ -131,17 +142,17 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
                     agents.text
                 }
             };
-            findings.extend(references::check(repo, &scripts, AGENTS, &hand_written));
+            findings.extend(mentions(AGENTS, &hand_written));
         }
     }
     if let Some(text) = output::read_claude(repo.root)? {
         findings.extend(invisible(CLAUDE, &text));
-        findings.extend(references::check(repo, &scripts, CLAUDE, &text));
+        findings.extend(mentions(CLAUDE, &text));
     }
     for file in instructions::others(repo) {
         if let Some(text) = repo.read("", file) {
             findings.extend(invisible(file, &text));
-            findings.extend(references::check(repo, &scripts, file, &text));
+            findings.extend(mentions(file, &text));
         }
     }
     findings.extend(size::check(repo));

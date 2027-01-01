@@ -74,6 +74,7 @@ The exit codes are the same as in the other formats: 0 without errors, 1 with er
 | `missing-path` | A link, an import or a path in the text does not exist |
 | `missing-script` | No manifest defines a script that the text mentions |
 | `script-in-other-directory` | Only a manifest of another directory defines the script |
+| `other-package-manager` | The text mentions a command of a package manager that the project does not use |
 | `missing-tests` | No tests found |
 | `missing-test-command` | No command found that runs the tests |
 | `missing-linter` | No linter found |

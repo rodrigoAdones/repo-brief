@@ -91,14 +91,14 @@ fn says_it_is_gone(line: &str) -> bool {
 
 type Problem = (Level, Kind, String);
 
-struct Fence {
+pub struct Fence {
     marker: char,
     length: usize,
-    shell: bool,
+    pub shell: bool,
 }
 
 impl Fence {
-    fn open(line: &str) -> Option<Self> {
+    pub fn open(line: &str) -> Option<Self> {
         let line = line.trim_start();
         let marker = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
         let info = line.trim_start_matches(marker);
@@ -115,13 +115,13 @@ impl Fence {
         })
     }
 
-    fn closes(&self, line: &str) -> bool {
+    pub fn closes(&self, line: &str) -> bool {
         let line = line.trim();
         line.len() >= self.length && line.chars().all(|c| c == self.marker)
     }
 }
 
-fn without_comments(text: &str) -> String {
+pub fn without_comments(text: &str) -> String {
     let mut text = text.to_owned();
     while let Some(start) = text.find("<!--")
         && let Some(length) = text[start..].find("-->")
@@ -132,7 +132,7 @@ fn without_comments(text: &str) -> String {
 }
 
 /// The code spans of a line, and the line without them.
-fn code_spans(line: &str) -> (Vec<&str>, String) {
+pub fn code_spans(line: &str) -> (Vec<&str>, String) {
     let mut spans = Vec::new();
     let mut rest = String::new();
     let mut left = line;
@@ -455,6 +455,14 @@ impl Scripts {
             make: collect(&["Makefile", "makefile", "GNUmakefile"], make_targets),
             just: collect(&["justfile", "Justfile", ".justfile"], just_recipes),
         }
+    }
+
+    /// Whether any package.json has the script.
+    pub fn in_node(&self, name: &str) -> bool {
+        self.node
+            .iter()
+            .flat_map(BTreeMap::values)
+            .any(|names| names.contains(name))
     }
 
     /// `dir` is the directory that the text is about.
