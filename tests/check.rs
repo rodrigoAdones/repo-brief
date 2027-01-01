@@ -1009,6 +1009,123 @@ fn github_also_shows_why_the_check_cannot_run() {
     assert!(errors.starts_with("::error::AGENTS.md has incomplete"));
 }
 
+/// The suggestions about package managers for a repository that uses pnpm, plus the given files.
+fn other_managers(files: &[(&str, &str)], notes: &str) -> String {
+    let dir = repo(&[("package.json", PACKAGE)]);
+    fs::remove_file(dir.path().join("package-lock.json")).unwrap();
+    write(dir.path(), "pnpm-lock.yaml", "");
+    for (path, text) in files {
+        write(dir.path(), path, text);
+    }
+    assert!(run(&[dir.path().to_str().unwrap()]).status.success());
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(path, format!("{text}\n{notes}\n")).unwrap();
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 0, "{notes}: {report}");
+    assert!(report.contains("score: 100/100"), "{notes}: {report}");
+    let lines = report
+        .lines()
+        .filter(|line| line.contains("but the project uses"));
+    lines.map(|line| format!("{line}\n")).collect()
+}
+
+#[test]
+fn suggests_the_package_manager_of_the_project() {
+    let report = other_managers(
+        &[],
+        "Install with `npm install` and test with `npm test` or `npm run lint`.",
+    );
+    assert!(
+        report.ends_with(
+            ": suggestion: `npm install`, `npm test` and `npm run lint` are mentioned, but the \
+             project uses pnpm\n"
+        ),
+        "{report}"
+    );
+    assert!(report.starts_with("AGENTS.md:"), "{report}");
+
+    for (notes, command) in [
+        ("Run `CI=1 npm --prefix web ci`.", "npm ci"),
+        ("Run `cd web && yarn add zod`.", "yarn add"),
+        ("Run `yarn lint`.", "yarn lint"),
+        ("Run `bun run lint`.", "bun run lint"),
+        ("```sh\n$ yarn\n```", "yarn"),
+        (
+            "```sh\npnpm install\nnpm run lint -- -g x\n```",
+            "npm run lint",
+        ),
+        ("## Never\n\n- x\n\n## Install\n\n`npm i`", "npm i"),
+        ("Never:\n\n- x\n\nFirst, `npm i`.", "npm i"),
+        ("- Never x\n- `npm i`", "npm i"),
+    ] {
+        let report = other_managers(&[], notes);
+        let expected = format!("`{command}` is mentioned, but the project uses pnpm\n");
+        assert!(report.ends_with(&expected), "{notes}: {report}");
+        assert_eq!(report.lines().count(), 1, "{notes}: {report}");
+    }
+}
+
+#[test]
+fn accepts_other_package_managers_when_the_text_can_be_right() {
+    for notes in [
+        // Not about the dependencies of the project.
+        "`npm install -g vercel`, `npm i --global x`, `npm install --location=global x`",
+        "`yarn global add x`, `npm publish`, `npm view x`, `npx vitest`, `npm --version`",
+        "`bun test`, `bun run src/index.ts`, `yarn` and `npm`",
+        "Users install it with `npm install shop` or `yarn add shop@latest`.",
+        // The text rejects it.
+        "Never run `npm install`.",
+        "Don’t use `npm install`.",
+        "Use the workspace scripts instead of `npm run lint`.",
+        "Do not install dependencies\nwith `npm install`.",
+        "## Do not\n\n- `npm install`",
+        "Never run:\n\n- `npm install`\n- `yarn add x`",
+        "Never run:\n\n```sh\nnpm install\n```",
+        "- Never run these\n  - `npm install`",
+        "```sh\n# Wrong\nnpm install\n```",
+        "```sh\nnpm install # never\n```",
+        // It gives both.
+        "| `npm install` | `pnpm install` |",
+        "```sh\nnpm install # or pnpm install\n```",
+        "<!-- `npm install` -->",
+    ] {
+        assert_eq!(other_managers(&[], notes), "", "{notes}");
+    }
+}
+
+#[test]
+fn several_package_managers_are_accepted() {
+    let notes = "Run `npm install`.";
+    let nested = ("web/package.json", "{}");
+    assert_ne!(other_managers(&[nested], notes), "");
+    for files in [
+        vec![("yarn.lock", "")],
+        vec![nested, ("web/package-lock.json", "{}")],
+        vec![("web/package.json", r#"{"packageManager": "npm@11.0.0"}"#)],
+    ] {
+        assert_eq!(other_managers(&files, notes), "", "{files:?}");
+    }
+
+    // The root does not say which one it uses.
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "package.json", "{}");
+    write(dir.path(), "web/package.json", "{}");
+    write(dir.path(), "web/pnpm-lock.yaml", "");
+    write(dir.path(), "AGENTS.md", notes);
+    let (_, report) = check(dir.path());
+    assert!(!report.contains("the project uses"), "{report}");
+}
+
+#[test]
+fn package_managers_are_compared_in_every_instruction_file() {
+    let report = other_managers(&[("GEMINI.md", "Run `yarn install`.\n")], "");
+    assert_eq!(
+        report,
+        "GEMINI.md:1: suggestion: `yarn install` is mentioned, but the project uses pnpm\n"
+    );
+}
+
 /// A text with exactly this many bytes.
 fn text_of(bytes: usize) -> String {
     format!("{}\n", "a".repeat(bytes - 1))
@@ -1202,7 +1319,11 @@ fn json_ids_do_not_change() {
     let agents = dir.path().join("AGENTS.md");
     let text = fs::read_to_string(&agents).unwrap();
     fs::write(&agents, text.replace("npm run test", "npm run old")).unwrap();
-    write(dir.path(), "CLAUDE.md", "`npm run nope` a\u{200B}b\n");
+    write(
+        dir.path(),
+        "CLAUDE.md",
+        "`npm run nope` a\u{200B}b\n\n`yarn install`\n",
+    );
     write(dir.path(), "b/AGENTS.md", "`npm run e2e`\n");
     write(dir.path(), "c/AGENTS.md", &text_of(40_000));
     write(dir.path(), "eslint.config.js", "");
@@ -1224,6 +1345,7 @@ fn json_ids_do_not_change() {
             "missing-lint-command",
             "missing-script",
             "missing-test-command",
+            "other-package-manager",
             "outdated-block",
             "script-in-other-directory",
             "undocumented-variables",
