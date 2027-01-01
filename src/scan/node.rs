@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -159,6 +159,22 @@ fn manager(repo: &Repo, dir: &str) -> Option<&'static str> {
             .find(|(file, _)| repo.has(dir, file))
             .map(|(_, manager)| *manager)
     })
+}
+
+/// The package manager of the whole repository. `None` when its projects use several, or when
+/// one of them does not say which.
+pub fn only_manager(repo: &Repo) -> Option<&'static str> {
+    let mut found = BTreeSet::new();
+    for file in &repo.files {
+        let (dir, name) = file.rsplit_once('/').unwrap_or(("", file));
+        if let Some((_, manager)) = LOCKFILES.iter().find(|(lockfile, _)| *lockfile == name) {
+            found.insert(*manager);
+        } else if name == "package.json" {
+            let own = manager(repo, dir);
+            found.insert(own.or_else(|| ancestors(dir).find_map(|dir| manager(repo, dir)))?);
+        }
+    }
+    found.pop_first().filter(|_| found.is_empty())
 }
 
 /// `npm init` writes a test script that always fails.

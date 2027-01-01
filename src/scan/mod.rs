@@ -22,6 +22,7 @@ use ignore::WalkBuilder;
 
 use crate::hidden;
 
+pub use node::only_manager;
 pub use pull_requests::possible_checks;
 
 /// Dependency and build output directories, skipped even when they are not in .gitignore.

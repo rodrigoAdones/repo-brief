@@ -60,6 +60,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 | Paths in code format | It ends in `/` or a known extension, and its first directory exists | Any other text that looks like a path |
 | Invisible characters | Tag characters, controls that change the direction of the text, and series of different variation selectors | Zero-width spaces and others that often arrive by copy and paste |
 | Scripts in code format or shell blocks | No manifest defines it, for npm, pnpm, Composer, Make and Just | The same for Yarn and Bun, which also run installed programs |
+| Package manager in code format or shell blocks | | A command of npm, pnpm, Yarn or Bun, and the project uses another one of them |
 | Tests, linter, CI, lockfile, language version, `.env.example` | | There is no sign of it |
 | What CI runs | | The repository has a command for its tests or its linter, and CI does not run them on pull requests |
 | Environment variables | | The code needs one that `.env.example` does not mention |
@@ -69,6 +70,9 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - A script passes if a manifest defines it in the directory of the file, in one inside it or in one that contains it. If only another package defines it, that is a suggestion.
 - A path passes if it exists relative to any directory, because text about a package often uses paths relative to it. Paths in `.gitignore`, usual output directories and names such as `your-page` are not checked.
 - Paths and scripts in code format are not checked in a line that says that something is gone, with words such as "no longer" or "does not exist".
+- The package manager comes from the lockfiles and from `packageManager` in `package.json`. Nothing is compared when the repository has signs of several, or when one of its projects has none.
+- Only commands that work on the dependencies of the project or run its scripts are compared, such as `npm install`, `npm test` or `yarn lint`. Global installs, installing a package of the repository itself, `npx`, and others such as `npm publish` pass.
+- They also pass when the text rejects them, with words such as "never", "not" or "instead of" in the same paragraph, in its heading, in the line that introduces the list or block, or in a comment of the block. So they do when the same paragraph or table row also names the right manager.
 - Invisible characters are looked for in the whole of each file, also in comments and in the generated block, because a model reads them. The report gives their code points, such as `U+202E`, and never the characters.
 - They pass where normal text needs them: in emoji, in the flags of England, Scotland and Wales, after letters of scripts such as Arabic, Hindi or Thai, in lines with Arabic or Hebrew for the direction marks, and as a byte order mark at the start of the file.
 - PHPStan and Psalm count as linters for PHP. A Node.js project with the configuration of ESLint, Biome or Oxlint has a linter, even without a script for it.
@@ -142,4 +146,5 @@ GitHub Actions turns some lines of the output into annotations on the files of t
 - `check` does not suggest a linter for Java, Kotlin, .NET and the languages known only from CI, so lacking one costs no points there.
 - Invisible characters that a text could need are accepted by the character next to them, so a few of them could still be spread over text in Arabic or Hindi, or over emoji.
 - `check` does not compare the generated block of an `AGENTS.md` outside the root with a new scan.
+- `check` does not compare the package managers of Python, such as Poetry, uv and PDM. For those of Node.js, it knows when a text rejects a command only in English, and it says nothing about a paragraph such as "Use pnpm. Run `npm install`", because naming both is often right.
 - `check` can take a path of another repository for a broken one, if its first directory also exists here.

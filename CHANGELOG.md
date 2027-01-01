@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `repo-brief check` suggests the right package manager when the instructions use another one, such as `npm install` in a project with `pnpm-lock.yaml`. It compares npm, pnpm, Yarn and Bun, and the score does not change.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added
