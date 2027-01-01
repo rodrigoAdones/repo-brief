@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const PACKAGE: &str = r#"{
@@ -1090,4 +1091,311 @@ fn github_also_shows_why_the_check_cannot_run() {
     let (code, _, errors) = check_github(dir.path(), &[]);
     assert_eq!(code, 2);
     assert!(errors.starts_with("::error::AGENTS.md has incomplete"));
+}
+
+/// A text with exactly this many bytes.
+fn text_of(bytes: usize) -> String {
+    format!("{}\n", "a".repeat(bytes - 1))
+}
+
+#[test]
+fn a_file_longer_than_what_codex_reads_is_a_suggestion() {
+    let dir = repo(&[]);
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    let fill = |total: usize| format!("{text}{}", text_of(total - text.len()));
+
+    fs::write(&path, fill(32 * 1024)).unwrap();
+    assert!(check(dir.path()).1.starts_with("0 errors, 0 suggestions\n"));
+
+    fs::write(&path, fill(32 * 1024 + 1)).unwrap();
+    assert_eq!(
+        check(dir.path()),
+        (
+            0,
+            "AGENTS.md: suggestion: it has 32769 bytes, and Codex stops reading at 32768 (its \
+             default); shorten it or move details to files that the text mentions\n\
+             0 errors, 1 suggestion\nscore: 100/100\n"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn nested_files_count_together_with_their_parents_once() {
+    let half = text_of(17_000);
+    let dir = repo(&[
+        ("apps/AGENTS.md", &half),
+        ("apps/web/AGENTS.md", &half),
+        ("apps/web/admin/AGENTS.md", &half),
+        // Neither a sibling nor an empty file adds to the others.
+        ("libs/AGENTS.md", &half),
+        ("libs/empty/AGENTS.md", "\n"),
+        ("examples/AGENTS.md", &text_of(40_000)),
+    ]);
+    let root = fs::read(dir.path().join("AGENTS.md")).unwrap().len();
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 0);
+    assert!(
+        report.starts_with(&format!(
+            "apps/web/AGENTS.md: suggestion: it has {} bytes together with those of its parent \
+             directories, and Codex",
+            root + 34_000
+        )),
+        "{report}"
+    );
+    assert!(report.contains("0 errors, 1 suggestion\n"), "{report}");
+}
+
+#[test]
+fn the_codex_configuration_of_the_repository_sets_the_limit() {
+    let long = text_of(40_000);
+    for (config, expected) in [
+        ("project_doc_max_bytes = 65536\n", None),
+        ("project_doc_max_bytes = 0\n", None),
+        (
+            "project_doc_max_bytes = 20000\n",
+            Some("20000 (set in `.codex/config.toml`)"),
+        ),
+        ("model = \"x\"\n", Some("32768 (its default)")),
+        ("not toml", Some("32768 (its default)")),
+    ] {
+        let dir = repo(&[("apps/AGENTS.md", &long), (".codex/config.toml", config)]);
+        let (_, report) = check(dir.path());
+        match expected {
+            Some(expected) => assert!(report.contains(expected), "{config}: {report}"),
+            None => assert!(report.contains(" 0 suggestions"), "{config}: {report}"),
+        }
+    }
+
+    // The closest one wins.
+    let dir = repo(&[
+        ("apps/AGENTS.md", &long),
+        (".codex/config.toml", "project_doc_max_bytes = 20000\n"),
+        ("apps/.codex/config.toml", "project_doc_max_bytes = 65536\n"),
+    ]);
+    assert!(check(dir.path()).1.contains(" 0 suggestions"));
+}
+
+#[test]
+fn an_override_counts_in_place_of_the_file_next_to_it() {
+    let dir = repo(&[
+        ("apps/AGENTS.md", &text_of(40_000)),
+        ("apps/AGENTS.override.md", "Use tabs.\n"),
+        ("libs/AGENTS.md", "Use tabs.\n"),
+        ("libs/AGENTS.override.md", &text_of(40_000)),
+    ]);
+    let (_, report) = check(dir.path());
+    assert!(
+        report.starts_with("libs/AGENTS.override.md: suggestion: "),
+        "{report}"
+    );
+    assert!(report.contains("0 errors, 1 suggestion\n"), "{report}");
+}
+
+/// Exit code and output of `check --format json`.
+fn check_json(root: &Path, options: &[&str]) -> (i32, Value) {
+    let mut args = vec!["check", root.to_str().unwrap(), "--format", "json"];
+    args.extend(options);
+    let output = run(&args);
+    let report = serde_json::from_slice(&output.stdout).expect("only JSON in the output");
+    (output.status.code().unwrap(), report)
+}
+
+/// The `id` of each finding or loss, without repetitions.
+fn ids(list: &Value) -> Vec<&str> {
+    let mut ids: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+#[test]
+fn json_has_the_score_and_the_findings() {
+    let dir = repo(&[]);
+    write(dir.path(), "CLAUDE.md", "@AGENTS.md\n\nSee `src/old.ts`.\n");
+    fs::remove_file(dir.path().join("package-lock.json")).unwrap();
+    let (code, report) = check_json(dir.path(), &[]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        report,
+        json!({
+            "schema_version": 1,
+            "score": 85,
+            "losses": [
+                {"id": "instructions", "points": 10},
+                {"id": "lockfile", "points": 5},
+            ],
+            "not_measured": [],
+            "findings": [
+                {
+                    "severity": "error",
+                    "id": "outdated-block",
+                    "file": "AGENTS.md",
+                    "line": null,
+                    "message": "the generated block is out of date; run `repo-brief` to update it",
+                    "details": ["- - Install: `npm ci`", "+ - Install: `npm install`"],
+                },
+                {
+                    "severity": "error",
+                    "id": "missing-path",
+                    "file": "CLAUDE.md",
+                    "line": 3,
+                    "message": "`src/old.ts` does not exist",
+                    "details": [],
+                },
+                {
+                    "severity": "suggestion",
+                    "id": "missing-lockfile",
+                    "file": null,
+                    "line": null,
+                    "message": "`package.json` has no lockfile; commit the one that your \
+                                package manager creates",
+                    "details": [],
+                },
+            ],
+        })
+    );
+}
+
+#[test]
+fn json_without_findings_has_empty_lists() {
+    let dir = repo(&[]);
+    let clean = json!({
+        "schema_version": 1,
+        "score": 100,
+        "losses": [],
+        "not_measured": [],
+        "findings": [],
+    });
+    assert_eq!(check_json(dir.path(), &[]), (0, clean));
+}
+
+#[test]
+fn json_says_what_was_not_measured() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "Makefile", "test:\n\t./run\n");
+    let (_, report) = check_json(dir.path(), &[]);
+    assert_eq!(
+        report["not_measured"],
+        json!([{"id": "tests", "languages": []}, {"id": "linter", "languages": []}])
+    );
+    write(dir.path(), "main.cpp", "");
+    let (_, report) = check_json(dir.path(), &[]);
+    assert_eq!(
+        report["not_measured"],
+        json!([
+            {"id": "tests", "languages": ["C++"]},
+            {"id": "linter", "languages": ["C++"]},
+        ])
+    );
+}
+
+#[test]
+fn json_without_a_score_says_null() {
+    let dir = TempDir::new().unwrap();
+    let (code, report) = check_json(dir.path(), &[]);
+    assert_eq!((code, &report["score"]), (1, &Value::Null));
+    assert_eq!(report["losses"], json!([]));
+    assert_eq!(report["not_measured"], json!([]));
+    assert_eq!(ids(&report["findings"]), ["missing-agents-md"]);
+    assert_eq!(check_json(dir.path(), &["--min-score", "50"]).0, 2);
+}
+
+/// Programs depend on these names, so changing one needs a new `schema_version`.
+#[test]
+fn json_ids_do_not_change() {
+    let dir = repo(&[("a/package.json", r#"{"scripts": {"e2e": "x"}}"#)]);
+    let agents = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&agents).unwrap();
+    fs::write(&agents, text.replace("npm run test", "npm run old")).unwrap();
+    write(dir.path(), "CLAUDE.md", "`npm run nope` a\u{200B}b\n");
+    write(dir.path(), "b/AGENTS.md", "`npm run e2e`\n");
+    write(dir.path(), "c/AGENTS.md", &text_of(40_000));
+    write(dir.path(), "eslint.config.js", "");
+    write(
+        dir.path(),
+        "package.json",
+        r#"{"devDependencies": {"vitest": "4"}}"#,
+    );
+    write(dir.path(), ".env.example", "A=\n");
+    write(dir.path(), "src/api.ts", "fetch(process.env.API_URL)");
+    let (_, report) = check_json(dir.path(), &[]);
+    assert_eq!(
+        ids(&report["findings"]),
+        [
+            "agents-md-not-imported",
+            "instructions-too-long",
+            "invisible-characters",
+            "missing-language-version",
+            "missing-lint-command",
+            "missing-script",
+            "missing-test-command",
+            "outdated-block",
+            "script-in-other-directory",
+            "undocumented-variables",
+        ]
+    );
+
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "AGENTS.md", "[a](old.md)\n");
+    write(
+        dir.path(),
+        "package.json",
+        r#"{"dependencies": {"a": "1"}}"#,
+    );
+    write(dir.path(), ".gitignore", ".env\n");
+    write(dir.path(), "src/api.ts", "fetch(process.env.API_URL)");
+    let (_, report) = check_json(dir.path(), &[]);
+    assert_eq!(
+        ids(&report["findings"]),
+        [
+            "missing-block",
+            "missing-ci",
+            "missing-env-example",
+            "missing-language-version",
+            "missing-linter",
+            "missing-lockfile",
+            "missing-path",
+            "missing-tests",
+        ]
+    );
+    assert_eq!(
+        ids(&report["losses"]),
+        [
+            "ci",
+            "env-example",
+            "instructions",
+            "language-version",
+            "linter",
+            "lockfile",
+            "tests",
+        ]
+    );
+
+    fs::remove_file(dir.path().join("AGENTS.md")).unwrap();
+    let (_, report) = check_json(dir.path(), &[]);
+    assert!(ids(&report["losses"]).contains(&"agents-md"));
+
+    let dir = repo(&[(".github/workflows/ci.yml", DEPLOY)]);
+    let (_, report) = check_json(dir.path(), &[]);
+    assert_eq!(ids(&report["findings"]), ["unchecked-pull-requests"]);
+}
+
+#[test]
+fn json_keeps_warnings_and_failures_out_of_the_output() {
+    let dir = repo(&[]);
+    write(dir.path(), "x/package.json", "{");
+    check_json(dir.path(), &[]);
+
+    write(dir.path(), "AGENTS.md", "<!-- repo-brief:start -->\n");
+    let output = run(&["check", dir.path().to_str().unwrap(), "--format", "json"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("error: AGENTS.md has incomplete"));
 }

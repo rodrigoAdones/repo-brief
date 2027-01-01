@@ -11,7 +11,7 @@ use super::env;
 use super::references::is_ignored;
 use super::score::Loss;
 use super::testing::has_tests;
-use super::{Finding, Level};
+use super::{Finding, Kind, Level};
 use crate::scan::{Brief, Purpose, Repo, ancestors, join, possible_checks, project_dirs};
 
 /// Files that pin the version of any language.
@@ -51,20 +51,24 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     let tests = has_tests(repo, brief);
     match (tests, command) {
         (Some(false), None) => messages.push((
+            Kind::MissingTests,
             Some(Loss::Tests),
             "no tests found; write some, so an agent can verify its changes".to_owned(),
         )),
         (Some(false), Some(advice)) => messages.push((
+            Kind::MissingTests,
             Some(Loss::Tests),
             format!("no tests found; write some, and {advice}"),
         )),
         // The command is the only evidence when the tests cannot be read.
         (None, Some(advice)) => messages.push((
+            Kind::MissingTestCommand,
             Some(Loss::Tests),
             format!("no test command found; {advice}"),
         )),
         (Some(true), Some(advice)) => {
             messages.push((
+                Kind::MissingTestCommand,
                 None,
                 format!("there are tests, but no command for them; {advice}"),
             ));
@@ -74,6 +78,7 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     messages.extend(linter(repo, brief));
     if brief.ci.is_empty() {
         messages.push((
+            Kind::MissingCi,
             Some(Loss::Ci),
             "no CI found; add a workflow that runs the tests on every pull request, such as \
              `.github/workflows/ci.yml`"
@@ -82,7 +87,7 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     } else {
         // Without tests, there is nothing to run yet.
         let message = unchecked(repo, brief, tests != Some(false));
-        messages.extend(message.map(|message| (None, message)));
+        messages.extend(message.map(|message| (Kind::UncheckedPullRequests, None, message)));
     }
 
     let mut unlocked = Gaps::default();
@@ -113,17 +118,20 @@ pub fn check(repo: &Repo, brief: &Brief) -> Vec<Finding> {
     }
     for (gaps, loss) in [(unlocked, Some(Loss::Lockfile)), (minor_unlocked, None)] {
         let gaps = gaps.messages("has no lockfile");
-        messages.extend(gaps.map(|message| (loss, message)));
+        messages.extend(gaps.map(|message| (Kind::MissingLockfile, loss, message)));
     }
     for (gaps, loss) in [(unpinned, Some(Loss::Version)), (minor_unpinned, None)] {
         let gaps = gaps.messages("does not say which version of the language it needs");
-        messages.extend(gaps.map(|message| (loss, message)));
+        messages.extend(gaps.map(|message| (Kind::MissingLanguageVersion, loss, message)));
     }
-    messages.extend(env::missing_example(repo).map(|message| (Some(Loss::EnvExample), message)));
+    messages.extend(
+        env::missing_example(repo)
+            .map(|message| (Kind::MissingEnvExample, Some(Loss::EnvExample), message)),
+    );
     messages
         .into_iter()
-        .map(|(loss, message)| {
-            let finding = Finding::new(Level::Suggestion, message);
+        .map(|(kind, loss, message)| {
+            let finding = Finding::new(Level::Suggestion, kind, message);
             match loss {
                 Some(loss) => finding.costs(loss),
                 None => finding,
@@ -237,7 +245,7 @@ pub fn has_linter(repo: &Repo, brief: &Brief) -> bool {
     brief.has(Purpose::Lint) || has_php_analyzer(repo, &kinds) || has_node_linter(repo, &kinds)
 }
 
-fn linter(repo: &Repo, brief: &Brief) -> Option<(Option<Loss>, String)> {
+fn linter(repo: &Repo, brief: &Brief) -> Option<(Kind, Option<Loss>, String)> {
     let mut kinds = lintable(brief);
     if brief.has(Purpose::Lint) || has_php_analyzer(repo, &kinds) {
         return None;
@@ -249,6 +257,7 @@ fn linter(repo: &Repo, brief: &Brief) -> Option<(Option<Loss>, String)> {
     let advice = lint_advice(kind)?;
     if has_node_linter(repo, &kinds) {
         return Some((
+            Kind::MissingLintCommand,
             None,
             "there is a linter, but no command for it; add a `lint` script to `package.json`"
                 .to_owned(),
@@ -257,7 +266,11 @@ fn linter(repo: &Repo, brief: &Brief) -> Option<(Option<Loss>, String)> {
     // The scan does not know the linters of Java or C#. Lacking one costs nothing there, and
     // some JavaScript next to them does not change that.
     let loss = is_main(kind).then_some(Loss::Linter);
-    Some((loss, format!("no linter found; {advice}")))
+    Some((
+        Kind::MissingLinter,
+        loss,
+        format!("no linter found; {advice}"),
+    ))
 }
 
 /// Whether a project has a file with one of these names.

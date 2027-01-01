@@ -3,13 +3,17 @@
 //! Without this, a high score could mean that everything is there or that nobody looked. It
 //! never changes the points. What a project does not need is not listed.
 
+use serde::Serialize;
+
 use super::score::Loss;
 use super::{env, gaps, testing};
 use crate::scan::{Brief, Repo, project_dirs};
 
-/// Something that costs points when it is missing, and that was not looked for.
-#[derive(Debug)]
+/// Something that costs points when it is missing, and that was not looked for. The names of
+/// the fields are keys in the JSON report.
+#[derive(Debug, Serialize)]
 pub struct Unmeasured {
+    #[serde(rename = "id")]
     pub loss: Loss,
     /// The languages that `check` cannot read for this. Empty if it recognized none.
     pub languages: Vec<String>,

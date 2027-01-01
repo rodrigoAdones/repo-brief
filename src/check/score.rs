@@ -7,19 +7,25 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use serde::Serialize;
+
 use super::Finding;
 use super::unmeasured::{self, Unmeasured};
 use crate::scan::{Brief, Repo};
 
-/// Something that costs points, in the order in which the report lists it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// Something that costs points, in the order in which the report lists it. The names are the
+/// `id` in the JSON report, so renaming one breaks the programs that read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Loss {
     Tests,
+    #[serde(rename = "agents-md")]
     Agents,
     Linter,
     Ci,
     Instructions,
     Lockfile,
+    #[serde(rename = "language-version")]
     Version,
     EnvExample,
 }
@@ -54,7 +60,6 @@ impl Loss {
 #[derive(Debug)]
 pub struct Score {
     lost: BTreeSet<Loss>,
-    /// What costs nothing only because it was not looked for.
     unmeasured: Vec<Unmeasured>,
 }
 
@@ -70,8 +75,13 @@ impl Score {
         Some(Self { lost, unmeasured })
     }
 
+    /// What costs nothing only because it was not looked for.
+    pub fn unmeasured(&self) -> &[Unmeasured] {
+        &self.unmeasured
+    }
+
     /// Such as `tests (C++), linter (C++)`, or `None` if everything was measured.
-    pub fn unmeasured(&self) -> Option<String> {
+    pub fn unmeasured_names(&self) -> Option<String> {
         let names: Vec<_> = self
             .unmeasured
             .iter()
@@ -85,6 +95,11 @@ impl Score {
 
     pub fn value(&self) -> u8 {
         100 - self.lost.iter().map(|loss| loss.points()).sum::<u8>()
+    }
+
+    /// What was lost, with its points.
+    pub fn losses(&self) -> impl Iterator<Item = (Loss, u8)> {
+        self.lost.iter().map(|loss| (*loss, loss.points()))
     }
 }
 
