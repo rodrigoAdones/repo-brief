@@ -4,6 +4,7 @@
 //! A test counts when its code is there. An empty file, such as the `tests.py` that Django
 //! creates, does not, and neither does a test that is commented out.
 
+use super::gaps::is_companion;
 use crate::scan::{Brief, Repo, is_sample};
 
 /// Languages in which `is_test` finds tests, and those whose tests are written in them.
@@ -43,17 +44,24 @@ pub fn has_tests(repo: &Repo, brief: &Brief) -> Option<bool> {
     let found = repo.files.iter().any(|file| {
         may_have_tests(file) && repo.read("", file).is_some_and(|text| is_test(file, &text))
     });
-    let readable = |name: &String| READABLE.contains(&name.as_str());
-    let unknown = !brief.languages.iter().any(readable)
-        || brief
-            .languages
-            .iter()
-            .any(|name| matches!(name.as_str(), "C" | "C++"));
     match found {
         true => Some(true),
-        false if unknown => None,
+        false if unread_languages(brief).is_some() => None,
         false => Some(false),
     }
+}
+
+/// The languages whose tests `is_test` could miss. `None` if finding no tests means that there
+/// are none: some Shell does not change that in a Python project, but C and C++ do.
+pub fn unread_languages(brief: &Brief) -> Option<Vec<String>> {
+    let readable = |name: &String| READABLE.contains(&name.as_str());
+    let is_c = |name: &String| matches!(name.as_str(), "C" | "C++");
+    if brief.languages.iter().any(readable) && !brief.languages.iter().any(is_c) {
+        return None;
+    }
+    let unread = brief.languages.iter().filter(|name| !readable(name));
+    let (code, other): (Vec<_>, Vec<_>) = unread.cloned().partition(|name| !is_companion(name));
+    Some(if code.is_empty() { other } else { code })
 }
 
 /// Splits a path into its directories, the name without extension, and the extension.

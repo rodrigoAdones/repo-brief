@@ -542,14 +542,98 @@ fn a_directory_called_check_can_still_be_scanned() {
     assert!(dir.path().join("check/AGENTS.md").exists());
 }
 
-/// The last line of the report of a repository that has only these files.
-fn score(files: &[(&str, &str)]) -> String {
+/// The report for a repository that has only these files.
+fn check_files(files: &[(&str, &str)]) -> String {
     let dir = TempDir::new().unwrap();
     for (path, text) in files {
         write(dir.path(), path, text);
     }
-    let (_, report) = check(dir.path());
-    report.lines().last().unwrap().to_owned()
+    check(dir.path()).1
+}
+
+/// The line of the report with the score.
+fn score(files: &[(&str, &str)]) -> String {
+    let report = check_files(files);
+    let line = report.lines().find(|line| line.starts_with("score: "));
+    line.unwrap().to_owned()
+}
+
+#[test]
+fn says_what_the_score_could_not_measure() {
+    let makefile = ("Makefile", "test:\n\t./run\n");
+    let pom = ("pom.xml", "<project/>");
+    let java = ("src/test/java/ATest.java", "@Test\nvoid a() {}\n");
+    let cases: &[(&[(&str, &str)], &str)] = &[
+        (&[makefile, ("main.cpp", "")], "tests (C++), linter (C++)"),
+        (
+            &[makefile, ("main.cpp", ""), ("a.h", ""), ("run.sh", "")],
+            "tests (C, C++), linter (C)",
+        ),
+        // Only the part that cannot be read is in doubt.
+        (
+            &[makefile, ("main.cpp", ""), ("a_test.go", "func TestA(")],
+            "linter (C++)",
+        ),
+        (
+            &[
+                ("Makefile", "test:\n\t./run\nlint:\n\t./lint\n"),
+                ("main.cpp", ""),
+            ],
+            "tests (C++)",
+        ),
+        // No command costs the points, so nothing about the tests is taken for granted.
+        (
+            &[("Makefile", "build:\n\tcc main.c\n"), ("main.c", "")],
+            "linter (C)",
+        ),
+        (&[makefile], "tests, linter"),
+        (&[makefile, ("run.sh", "")], "tests (Shell), linter (Shell)"),
+        (&[pom, java], "linter (Java), language version (Java)"),
+        (
+            &[
+                makefile,
+                ("Gemfile", ""),
+                ("a.rb", ""),
+                ("test/a_test.rb", "def test_a\n"),
+                (".gitignore", ".env\n"),
+            ],
+            "linter (Ruby), lockfile (Ruby), language version (Ruby), .env.example (Ruby)",
+        ),
+        (
+            &[("setup.py", ""), ("pyproject.toml", "[tool.ruff]\n")],
+            "lockfile (Python), language version (Python)",
+        ),
+    ];
+    for (files, expected) in cases {
+        let report = check_files(files);
+        let line = report.lines().last().unwrap();
+        assert_eq!(line, format!("not measured: {expected}"), "{files:?}");
+    }
+}
+
+#[test]
+fn what_is_measured_or_does_not_apply_is_not_listed() {
+    let cases: &[&[(&str, &str)]] = &[
+        &[
+            ("package.json", PACKAGE),
+            ("a.test.js", "it('a', () => {})"),
+        ],
+        &[
+            ("package.json", "{\"scripts\": {\"a\": \"b\"}}"),
+            ("a.js", ""),
+        ],
+        &[
+            ("Cargo.toml", "[package]\nname = \"x\"\n"),
+            ("src/lib.rs", ""),
+        ],
+        &[("composer.json", "{}"), ("a.php", ""), ("psalm.xml", "")],
+        &[("requirements.txt", "flask\n"), ("setup.py", "")],
+        &[("go.mod", "module x\n"), ("main.go", "")],
+    ];
+    for files in cases {
+        let report = check_files(files);
+        assert!(!report.contains("not measured"), "{files:?}: {report}");
+    }
 }
 
 #[test]
@@ -1264,6 +1348,7 @@ fn json_has_the_score_and_the_findings() {
                 {"id": "instructions", "points": 10},
                 {"id": "lockfile", "points": 5},
             ],
+            "not_measured": [],
             "findings": [
                 {
                     "severity": "error",
@@ -1298,8 +1383,34 @@ fn json_has_the_score_and_the_findings() {
 #[test]
 fn json_without_findings_has_empty_lists() {
     let dir = repo(&[]);
-    let clean = json!({"schema_version": 1, "score": 100, "losses": [], "findings": []});
+    let clean = json!({
+        "schema_version": 1,
+        "score": 100,
+        "losses": [],
+        "not_measured": [],
+        "findings": [],
+    });
     assert_eq!(check_json(dir.path(), &[]), (0, clean));
+}
+
+#[test]
+fn json_says_what_was_not_measured() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "Makefile", "test:\n\t./run\n");
+    let (_, report) = check_json(dir.path(), &[]);
+    assert_eq!(
+        report["not_measured"],
+        json!([{"id": "tests", "languages": []}, {"id": "linter", "languages": []}])
+    );
+    write(dir.path(), "main.cpp", "");
+    let (_, report) = check_json(dir.path(), &[]);
+    assert_eq!(
+        report["not_measured"],
+        json!([
+            {"id": "tests", "languages": ["C++"]},
+            {"id": "linter", "languages": ["C++"]},
+        ])
+    );
 }
 
 #[test]
@@ -1308,6 +1419,7 @@ fn json_without_a_score_says_null() {
     let (code, report) = check_json(dir.path(), &[]);
     assert_eq!((code, &report["score"]), (1, &Value::Null));
     assert_eq!(report["losses"], json!([]));
+    assert_eq!(report["not_measured"], json!([]));
     assert_eq!(ids(&report["findings"]), ["missing-agents-md"]);
     assert_eq!(check_json(dir.path(), &["--min-score", "50"]).0, 2);
 }

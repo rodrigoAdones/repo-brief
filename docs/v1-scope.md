@@ -107,7 +107,7 @@ It prints the score and the findings as one JSON object, described in [its own d
 
 ## How the score works
 
-`check` starts at 100 and subtracts points for what it already reports. The last line says what was lost, so there is no hidden rule and the way to raise the score is always on screen.
+`check` starts at 100 and subtracts points for what it already reports. The line with the score says what was lost, so there is no hidden rule and the way to raise the score is always on screen.
 
 | What costs points | Points |
 | --- | --- |
@@ -129,6 +129,21 @@ It prints the score and the findings as one JSON object, described in [its own d
 - **There is no score without a known project**, because most checks do not run. With `--min-score`, that exits with 2 instead of passing.
 - **It only fails when asked.** Without `--min-score`, the score does not change the exit code.
 
+### What the score does not measure
+
+Without points lost, a row of the table can mean that everything is there or that `check` could not look. In the second case, a line after the score says it, with the languages: `not measured: tests (C++), linter (C++)`. It never changes the points or the exit code.
+
+| Row | Not measured when |
+| --- | --- |
+| Tests | There is a test command and no test was found, but the repository uses C, C++ or only languages whose tests are not read |
+| Linter | None was found, and the main language is one whose linters are not known, or has no manifest that `check` reads |
+| Lockfile | There is a `Gemfile`, `mix.exs`, `pubspec.yaml` or `Package.swift`, or a Python project with only `setup.py`, `setup.cfg` or `Pipfile` |
+| Language version | There is a `Gemfile`, a Maven or Gradle project, or one of those Python projects |
+| `.env.example` | `.gitignore` covers `.env`, there is no example, and the variables of the main language are not read |
+
+- **A row that costs points is not listed**, because its points are already lost.
+- **What does not apply is not listed**, such as a lockfile in C++, Java or C#, where projects usually have none.
+
 ## Left for later
 
 - History of the score, and other formats that programs can read, such as SARIF.
@@ -149,11 +164,11 @@ It prints the score and the findings as one JSON object, described in [its own d
 - A Python project with several scripts and no clear main one gets no run command.
 - `check` does not report file names without a directory, such as `config.ts`, because they are often generic.
 - `check` does not look for scripts when a `Makefile` or `justfile` includes other files or has pattern rules.
-- `check` does not find the tests of C, C++ and the languages it does not list. There, a test command counts as having tests.
+- `check` does not find the tests of C, C++ and the languages it does not list. There, a test command counts as having tests, and the report says that they were not measured.
 - `check` finds environment variables read directly in JavaScript, TypeScript, Vue, Svelte, Python, PHP, Go, Rust, Java, Kotlin, C# and Prisma. It does not find names built by the code, nor those declared through settings classes such as Pydantic's, configuration files such as `appsettings.json`, or Ruby.
 - One test is enough for `check`: it does not measure coverage, nor whether every package of a monorepo has tests. Rust examples in documentation are not counted.
 - `check` does not see the conditions of a job, such as `if: github.event_name == 'push'`, nor the rules of GitLab, so a check that never runs on pull requests can count as if it did. In a monorepo, running the tests of one package is enough.
-- `check` does not suggest a linter for Java, Kotlin, .NET and the languages known only from CI, so lacking one costs no points there.
+- `check` does not suggest a linter for Java, Kotlin, .NET and the languages known only from CI, so lacking one costs no points there, and the report says that it was not measured.
 - Invisible characters that a text could need are accepted by the character next to them, so a few of them could still be spread over text in Arabic or Hindi, or over emoji.
 - `check` does not compare the generated block of an `AGENTS.md` outside the root with a new scan.
 - `check` does not compare the package managers of Python, such as Poetry, uv and PDM. For those of Node.js, it knows when a text rejects a command only in English, and it says nothing about a paragraph such as "Use pnpm. Run `npm install`", because naming both is often right.

@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- `repo-brief check` says what the score takes for granted because it cannot look at it, such as `not measured: tests (C++), linter (C++)`. The points do not change.
 - `repo-brief check` suggests the right package manager when the instructions use another one, such as `npm install` in a project with `pnpm-lock.yaml`. It compares npm, pnpm, Yarn and Bun, and the score does not change.
 - `repo-brief check --format json` prints the score and the findings for scripts, dashboards and agents. Each kind of finding has a stable `id`. [The format](docs/json-format.md) says what can change between versions.
 - `repo-brief check` suggests shortening an `AGENTS.md` that is longer than what Codex reads, 32 KiB by default or `project_doc_max_bytes` in `.codex/config.toml`. A nested file counts together with those of its parent directories. The score does not change.

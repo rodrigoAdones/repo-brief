@@ -10,6 +10,7 @@
     { "id": "linter", "points": 15 },
     { "id": "instructions", "points": 10 }
   ],
+  "not_measured": [],
   "findings": [
     {
       "severity": "error",
@@ -36,6 +37,7 @@
 | `schema_version` | The version of this format, a number |
 | `score` | From 0 to 100, or `null` when no project was recognized |
 | `losses` | What costs points, each with its `id` and `points`. Empty when nothing was lost, and also when there is no score |
+| `not_measured` | What costs nothing only because `check` could not look at it, each with its `id` and `languages`. Empty when everything was measured, and also when there is no score |
 | `findings` | What `check` found, or an empty list |
 
 Each finding always has the same keys:
@@ -90,13 +92,24 @@ The same `id` can be an error or a suggestion, depending on how clear the eviden
 
 The `id` is `tests`, `agents-md`, `linter`, `ci`, `instructions`, `lockfile`, `language-version` or `env-example`. [The scope](v1-scope.md#how-the-score-works) explains each one.
 
+`not_measured` uses the same `id` values, and never one that is in `losses`. A C++ project can have:
+
+```json
+"not_measured": [
+  { "id": "tests", "languages": ["C++"] },
+  { "id": "linter", "languages": ["C++"] }
+]
+```
+
+`languages` has the names of the languages that `check` cannot read for that, and is empty if it recognized none. [The scope](v1-scope.md#what-the-score-does-not-measure) says when each one is listed.
+
 ## What can change
 
 These changes do not raise `schema_version`, so a program must accept them:
 
 - New keys in any object, and new values of `id`.
 - The text of `message` and `details`. Use `id` to tell findings apart, never the text.
-- The order of `findings` and `losses`, and the spaces and line breaks of the JSON.
+- The order of `findings`, `losses` and `not_measured`, and the spaces and line breaks of the JSON.
 - What `check` finds, its severity, and the points of each loss. A newer version can give another result for the same repository, so pin the version where that matters.
 
 These do raise it: removing or renaming a key or an `id`, changing the type or the meaning of a value, and adding a `severity`.

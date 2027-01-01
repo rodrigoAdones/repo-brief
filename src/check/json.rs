@@ -6,6 +6,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 use super::score::Loss;
+use super::unmeasured::Unmeasured;
 use super::{Finding, Kind, Level, Score};
 
 const SCHEMA_VERSION: u8 = 1;
@@ -15,6 +16,7 @@ struct Report<'a> {
     schema_version: u8,
     score: Option<u8>,
     losses: Vec<LossEntry>,
+    not_measured: &'a [Unmeasured],
     findings: Vec<FindingEntry<'a>>,
 }
 
@@ -43,6 +45,7 @@ pub fn report(findings: &[Finding], score: Option<&Score>) -> Result<String> {
             .flat_map(Score::losses)
             .map(|(id, points)| LossEntry { id, points })
             .collect(),
+        not_measured: score.map_or(&[], Score::unmeasured),
         findings: findings.iter().map(entry).collect(),
     };
     Ok(serde_json::to_string_pretty(&report)? + "\n")
