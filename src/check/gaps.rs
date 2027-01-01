@@ -190,12 +190,17 @@ fn languages_of(kind: &str) -> &'static [&'static str] {
 }
 
 /// The most used language, without the ones that only go along with another.
-fn main_language(brief: &Brief) -> Option<&str> {
+pub fn main_language(brief: &Brief) -> Option<&str> {
     brief
         .languages
         .iter()
         .map(String::as_str)
-        .find(|name| !matches!(*name, "CSS" | "HTML" | "SQL" | "Shell"))
+        .find(|name| !is_companion(name))
+}
+
+/// Languages that usually go along with another.
+pub fn is_companion(language: &str) -> bool {
+    matches!(language, "CSS" | "HTML" | "SQL" | "Shell")
 }
 
 /// Whether the repository is about other languages, and this one is only in a few files.
@@ -206,18 +211,35 @@ fn is_minor(brief: &Brief, kind: &str) -> bool {
             .any(|name| brief.languages.iter().any(|used| used == name))
 }
 
-fn linter(repo: &Repo, brief: &Brief) -> Option<(Option<Loss>, String)> {
-    if brief.has(Purpose::Lint) {
-        return None;
-    }
-    let mut kinds: Vec<_> = brief
+/// The kinds of project whose linters are known.
+fn lintable(brief: &Brief) -> Vec<&'static str> {
+    brief
         .projects
         .iter()
         .map(|project| project.kind)
         .filter(|kind| lint_advice(kind).is_some() && !is_minor(brief, kind))
-        .collect();
-    // PHPStan and Psalm find more than a linter does.
-    if kinds.contains(&"PHP") && has_file(repo, PHP_ANALYZERS) {
+        .collect()
+}
+
+/// PHPStan and Psalm find more than a linter does.
+fn has_php_analyzer(repo: &Repo, kinds: &[&str]) -> bool {
+    kinds.contains(&"PHP") && has_file(repo, PHP_ANALYZERS)
+}
+
+/// Whether there is a linter without a command, which an agent can still find.
+fn has_node_linter(repo: &Repo, kinds: &[&str]) -> bool {
+    kinds.contains(&"Node.js") && has_file(repo, NODE_LINTERS)
+}
+
+/// Whether there is any sign of a linter.
+pub fn has_linter(repo: &Repo, brief: &Brief) -> bool {
+    let kinds = lintable(brief);
+    brief.has(Purpose::Lint) || has_php_analyzer(repo, &kinds) || has_node_linter(repo, &kinds)
+}
+
+fn linter(repo: &Repo, brief: &Brief) -> Option<(Option<Loss>, String)> {
+    let mut kinds = lintable(brief);
+    if brief.has(Purpose::Lint) || has_php_analyzer(repo, &kinds) {
         return None;
     }
     let is_main =
@@ -225,7 +247,7 @@ fn linter(repo: &Repo, brief: &Brief) -> Option<(Option<Loss>, String)> {
     kinds.sort_by_key(|kind| !is_main(kind));
     let kind = kinds.first()?;
     let advice = lint_advice(kind)?;
-    if kinds.contains(&"Node.js") && has_file(repo, NODE_LINTERS) {
+    if has_node_linter(repo, &kinds) {
         return Some((
             None,
             "there is a linter, but no command for it; add a `lint` script to `package.json`"
@@ -344,6 +366,18 @@ fn node(repo: &Repo, dir: &str, unlocked: &mut Gaps, unpinned: &mut Gaps) {
     }
 }
 
+/// Whether the directory has a Python manifest that `python` understands. `setup.py` is code,
+/// and a pyproject.toml can also be only the settings of some tools.
+pub fn reads_python(repo: &Repo, dir: &str) -> bool {
+    repo.has(dir, "requirements.txt")
+        || toml(repo, dir, "pyproject.toml").is_some_and(|file| {
+            file.contains_key("project")
+                || file
+                    .get("tool")
+                    .is_some_and(|tools| tools.get("poetry").is_some())
+        })
+}
+
 fn python(repo: &Repo, dir: &str, unlocked: &mut Gaps, unpinned: &mut Gaps) {
     let pyproject = toml(repo, dir, "pyproject.toml");
     let requirements = repo.read(dir, "requirements.txt");
@@ -351,8 +385,7 @@ fn python(repo: &Repo, dir: &str, unlocked: &mut Gaps, unpinned: &mut Gaps) {
         .as_ref()
         .and_then(|file| file.get("tool")?.get("poetry"));
     let project = pyproject.as_ref().and_then(|file| file.get("project"));
-    // A pyproject.toml can also be only the settings of some tools.
-    if requirements.is_none() && poetry.is_none() && project.is_none() {
+    if !reads_python(repo, dir) {
         return;
     }
     let manifest = if project.is_some() || poetry.is_some() {

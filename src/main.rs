@@ -127,7 +127,7 @@ fn check(path: &Path, min_score: Option<u8>, format: Format) -> Result<ExitCode>
         format.log("warning", warning);
     }
     let findings = check::run(&repo, &brief)?;
-    let score = check::Score::new(&brief, &findings);
+    let score = check::Score::new(&repo, &brief, &findings);
     let report = match format {
         Format::Text => check::report(&findings, score.as_ref(), min_score),
         Format::Github => check::github::report(&root, &findings, score.as_ref(), min_score),

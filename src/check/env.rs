@@ -7,7 +7,7 @@ use std::fs;
 
 use super::references::is_ignored;
 use super::{Finding, Level};
-use crate::scan::{Brief, Repo, ancestors, is_sample};
+use crate::scan::{Brief, Repo, ancestors, is_sample, language};
 
 const EXAMPLE: &str = ".env.example";
 /// Variables shown for each `.env.example`.
@@ -108,18 +108,30 @@ const LARAVEL_VARIABLES: &[&str] = &[
     "SLACK_BOT_USER_OAUTH_TOKEN",
     "SQS_SUFFIX",
 ];
+/// Extensions of the files in which `READS` finds variables.
 const LANGUAGES: &[&str] = &[
     "cjs", "cs", "cts", "go", "java", "js", "jsx", "kt", "mjs", "mts", "php", "prisma", "py", "rs",
     "svelte", "ts", "tsx", "vue",
 ];
 
+/// Whether variables can be found in the code of a language.
+pub fn reads(name: &str) -> bool {
+    LANGUAGES
+        .iter()
+        .any(|extension| language(extension) == Some(name))
+}
+
+/// Whether people here create a `.env`, which ignoring it shows, without an example to copy.
+/// That alone is not a gap, because many programs read only optional variables.
+pub fn lacks_example(repo: &Repo) -> bool {
+    is_ignored(repo, ".env")
+        && !repo.files.iter().any(|file| is_example(file))
+        && !has_unscanned_example(repo)
+}
+
 /// Suggests the file when there is none.
 pub fn missing_example(repo: &Repo) -> Option<String> {
-    // Many programs read optional variables. Ignoring `.env` shows that people here create one.
-    if !is_ignored(repo, ".env")
-        || repo.files.iter().any(|file| is_example(file))
-        || has_unscanned_example(repo)
-    {
+    if !lacks_example(repo) {
         return None;
     }
     repo.files.iter().find_map(|file| {

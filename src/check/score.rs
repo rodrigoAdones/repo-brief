@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use super::Finding;
-use crate::scan::Brief;
+use super::unmeasured::{self, Unmeasured};
+use crate::scan::{Brief, Repo};
 
 /// Something that costs points, in the order in which the report lists it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -51,20 +52,39 @@ impl Loss {
 }
 
 #[derive(Debug)]
-pub struct Score(BTreeSet<Loss>);
+pub struct Score {
+    lost: BTreeSet<Loss>,
+    /// What costs nothing only because it was not looked for.
+    unmeasured: Vec<Unmeasured>,
+}
 
 impl Score {
     /// `None` without a known project: most of the checks did not run, so a number would
     /// only look good.
-    pub fn new(brief: &Brief, findings: &[Finding]) -> Option<Self> {
+    pub fn new(repo: &Repo, brief: &Brief, findings: &[Finding]) -> Option<Self> {
         if brief.projects.is_empty() {
             return None;
         }
-        Some(Self(findings.iter().filter_map(|f| f.loss).collect()))
+        let lost: BTreeSet<_> = findings.iter().filter_map(|f| f.loss).collect();
+        let unmeasured = unmeasured::find(repo, brief, |loss| lost.contains(&loss));
+        Some(Self { lost, unmeasured })
+    }
+
+    /// Such as `tests (C++), linter (C++)`, or `None` if everything was measured.
+    pub fn unmeasured(&self) -> Option<String> {
+        let names: Vec<_> = self
+            .unmeasured
+            .iter()
+            .map(|item| match item.languages.as_slice() {
+                [] => item.loss.label().to_owned(),
+                languages => format!("{} ({})", item.loss.label(), languages.join(", ")),
+            })
+            .collect();
+        (!names.is_empty()).then(|| names.join(", "))
     }
 
     pub fn value(&self) -> u8 {
-        100 - self.0.iter().map(|loss| loss.points()).sum::<u8>()
+        100 - self.lost.iter().map(|loss| loss.points()).sum::<u8>()
     }
 }
 
@@ -72,11 +92,11 @@ impl Score {
 impl fmt::Display for Score {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}/100", self.value())?;
-        if self.0.is_empty() {
+        if self.lost.is_empty() {
             return Ok(());
         }
         let losses: Vec<_> = self
-            .0
+            .lost
             .iter()
             .map(|loss| format!("-{} {}", loss.points(), loss.label()))
             .collect();
@@ -100,6 +120,10 @@ mod tests {
             Loss::Version,
             Loss::EnvExample,
         ];
-        assert_eq!(Score(all.into()).value(), 0);
+        let score = Score {
+            lost: all.into(),
+            unmeasured: Vec::new(),
+        };
+        assert_eq!(score.value(), 0);
     }
 }

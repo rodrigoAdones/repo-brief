@@ -541,14 +541,98 @@ fn a_directory_called_check_can_still_be_scanned() {
     assert!(dir.path().join("check/AGENTS.md").exists());
 }
 
-/// The last line of the report of a repository that has only these files.
-fn score(files: &[(&str, &str)]) -> String {
+/// The report for a repository that has only these files.
+fn check_files(files: &[(&str, &str)]) -> String {
     let dir = TempDir::new().unwrap();
     for (path, text) in files {
         write(dir.path(), path, text);
     }
-    let (_, report) = check(dir.path());
-    report.lines().last().unwrap().to_owned()
+    check(dir.path()).1
+}
+
+/// The line of the report with the score.
+fn score(files: &[(&str, &str)]) -> String {
+    let report = check_files(files);
+    let line = report.lines().find(|line| line.starts_with("score: "));
+    line.unwrap().to_owned()
+}
+
+#[test]
+fn says_what_the_score_could_not_measure() {
+    let makefile = ("Makefile", "test:\n\t./run\n");
+    let pom = ("pom.xml", "<project/>");
+    let java = ("src/test/java/ATest.java", "@Test\nvoid a() {}\n");
+    let cases: &[(&[(&str, &str)], &str)] = &[
+        (&[makefile, ("main.cpp", "")], "tests (C++), linter (C++)"),
+        (
+            &[makefile, ("main.cpp", ""), ("a.h", ""), ("run.sh", "")],
+            "tests (C, C++), linter (C)",
+        ),
+        // Only the part that cannot be read is in doubt.
+        (
+            &[makefile, ("main.cpp", ""), ("a_test.go", "func TestA(")],
+            "linter (C++)",
+        ),
+        (
+            &[
+                ("Makefile", "test:\n\t./run\nlint:\n\t./lint\n"),
+                ("main.cpp", ""),
+            ],
+            "tests (C++)",
+        ),
+        // No command costs the points, so nothing about the tests is taken for granted.
+        (
+            &[("Makefile", "build:\n\tcc main.c\n"), ("main.c", "")],
+            "linter (C)",
+        ),
+        (&[makefile], "tests, linter"),
+        (&[makefile, ("run.sh", "")], "tests (Shell), linter (Shell)"),
+        (&[pom, java], "linter (Java), language version (Java)"),
+        (
+            &[
+                makefile,
+                ("Gemfile", ""),
+                ("a.rb", ""),
+                ("test/a_test.rb", "def test_a\n"),
+                (".gitignore", ".env\n"),
+            ],
+            "linter (Ruby), lockfile (Ruby), language version (Ruby), .env.example (Ruby)",
+        ),
+        (
+            &[("setup.py", ""), ("pyproject.toml", "[tool.ruff]\n")],
+            "lockfile (Python), language version (Python)",
+        ),
+    ];
+    for (files, expected) in cases {
+        let report = check_files(files);
+        let line = report.lines().last().unwrap();
+        assert_eq!(line, format!("not measured: {expected}"), "{files:?}");
+    }
+}
+
+#[test]
+fn what_is_measured_or_does_not_apply_is_not_listed() {
+    let cases: &[&[(&str, &str)]] = &[
+        &[
+            ("package.json", PACKAGE),
+            ("a.test.js", "it('a', () => {})"),
+        ],
+        &[
+            ("package.json", "{\"scripts\": {\"a\": \"b\"}}"),
+            ("a.js", ""),
+        ],
+        &[
+            ("Cargo.toml", "[package]\nname = \"x\"\n"),
+            ("src/lib.rs", ""),
+        ],
+        &[("composer.json", "{}"), ("a.php", ""), ("psalm.xml", "")],
+        &[("requirements.txt", "flask\n"), ("setup.py", "")],
+        &[("go.mod", "module x\n"), ("main.go", "")],
+    ];
+    for files in cases {
+        let report = check_files(files);
+        assert!(!report.contains("not measured"), "{files:?}: {report}");
+    }
 }
 
 #[test]

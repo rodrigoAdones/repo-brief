@@ -80,6 +80,8 @@ score: 75/100 (-15 linter, -10 errors in the instructions)
 
 The **score** says how ready the repository is for an agent. It starts at 100 and loses points when these are missing: tests (25), `AGENTS.md` (20), linter (15), CI (15), lockfile (5), language version (5) and `.env.example` (5). Errors in the instructions cost 10. A test command without any test does not count. [The scope](docs/v1-scope.md#how-the-score-works) explains the details.
 
+When `check` cannot look at something in a language of the repository, it takes no points and says so in a line after the score, such as `not measured: tests (C++), linter (C++)`.
+
 The score alone never fails. To require a minimum, use `--min-score`:
 
 ```sh

@@ -10,6 +10,7 @@ mod instructions;
 mod references;
 mod score;
 mod testing;
+mod unmeasured;
 
 use std::fmt::Write;
 use std::ops::Range;
@@ -178,6 +179,9 @@ fn summary(
         return (out, None);
     };
     let _ = writeln!(out, "score: {score}");
+    if let Some(unmeasured) = score.unmeasured() {
+        let _ = writeln!(out, "not measured: {unmeasured}");
+    }
     let too_low = minimum
         .filter(|minimum| score.value() < *minimum)
         .map(|minimum| format!("the score is below the minimum of {minimum}"));

@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `repo-brief check` says what the score takes for granted because it cannot look at it, such as `not measured: tests (C++), linter (C++)`. The points do not change.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added
