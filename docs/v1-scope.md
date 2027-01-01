@@ -85,7 +85,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - Tests count when their code exists, such as a function with `#[test]` or a call to `it(` in `cart.test.ts`. A command is not enough, because `cargo test` or `go test` succeed without any test. Empty files and commented tests do not count.
 - CI runs the checks on pull requests if a workflow that they start does it, directly, through a script of a manifest or through a local workflow. A workflow that runs on pushes to any branch also counts, because its result is shown in the pull request.
 - A missing check is reported only when everything that CI runs is known. An external workflow, an unknown action or tool, a script such as `./build.sh`, `docker build` or a CI service that is not read could run it, so `check` then says nothing.
-- Exit codes: 0 without errors, 1 with errors or a score below `--min-score`, 2 when the check cannot run.
+- Exit codes: 0 without errors, 1 with errors or a score below `--min-score` or `--baseline`, 2 when the check cannot run.
 
 ### How `--format github` works
 
@@ -126,8 +126,8 @@ It prints the score and the findings as one JSON object, described in [its own d
 - **A few files in another language cost nothing.** If JavaScript and TypeScript are under 5% of the source files, what a `package.json` lacks is only a suggestion, as in a C# repository that uses it for its browser tests.
 - **The linter costs points only if the main language is one whose linters are known.** Lacking one costs nothing in Java or C#, so some JavaScript next to them does not change that.
 - **Doubtful findings cost nothing**, and neither do an `AGENTS.md` that is too long, tests or a linter without a command, checks that CI does not run, an `AGENTS.md` without the generated block or a `CLAUDE.md` that does not import it. Variables missing from an existing `.env.example` are doubtful: the code can treat one as optional in ways that `check` does not see.
-- **There is no score without a known project**, because most checks do not run. With `--min-score`, that exits with 2 instead of passing.
-- **It only fails when asked.** Without `--min-score`, the score does not change the exit code.
+- **There is no score without a known project**, because most checks do not run. With `--min-score`, that exits with 2 instead of passing, and so it does with `--baseline` if the earlier result had a score.
+- **It only fails when asked.** Without `--min-score` or `--baseline`, the score does not change the exit code.
 
 ### What the score does not measure
 
@@ -144,9 +144,21 @@ Without points lost, a row of the table can mean that everything is there or tha
 - **A row that costs points is not listed**, because its points are already lost.
 - **What does not apply is not listed**, such as a lockfile in C++, Java or C#, where projects usually have none.
 
+### How `--baseline` works
+
+`check --baseline base.json` fails when the score is lower than in an earlier result of `--format json`. It says what changed, such as `the score fell from 90 to 75: -15 linter`.
+
+- **The README creates the file in CI, from the base branch.** A file committed to the repository must be updated by hand, or a fall goes unnoticed after the score rises, and a pull request could edit it to pass. It works too, for those who prefer it.
+- **`check` does not run Git.** It only reads the file, so the workflow decides what to compare with.
+- **Only the total is compared.** A pull request that adds a linter and loses the lockfile passes, because the repository is better than before. The report still says what was lost.
+- **Errors fail as always**, also those that the base already had. Any score is fine to start with, but an `AGENTS.md` must exist and be up to date.
+- **Another version of repo-brief is not compared**, and exits with 2. The points and what `check` finds can change, and the pull request would get the blame.
+- **If the earlier result has no score**, there is nothing to compare, so it passes with a warning, also when there is still no score.
+- **If something was measured before and is not now**, a warning says so, because it can hide a loss. It does not fail.
+
 ## Left for later
 
-- History of the score, and other formats that programs can read, such as SARIF.
+- History of the score beyond one earlier result, and other formats that programs can read, such as SARIF.
 - Cursor rules and formats for other agents.
 - Refining the text with the user's own AI.
 - GitHub app and a version for teams.

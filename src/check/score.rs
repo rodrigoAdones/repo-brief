@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::Finding;
 use super::unmeasured::{self, Unmeasured};
@@ -15,7 +15,7 @@ use crate::scan::{Brief, Repo};
 
 /// Something that costs points, in the order in which the report lists it. The names are the
 /// `id` in the JSON report, so renaming one breaks the programs that read it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Loss {
     Tests,
@@ -33,7 +33,7 @@ pub enum Loss {
 impl Loss {
     /// All of them add up to 100. The checks that let an agent verify its own work take 55,
     /// the instructions 30, and an environment that others can reproduce 15.
-    fn points(self) -> u8 {
+    pub fn points(self) -> u8 {
         match self {
             Loss::Tests => 25,
             Loss::Agents => 20,
@@ -43,7 +43,7 @@ impl Loss {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Loss::Tests => "tests",
             Loss::Agents => "AGENTS.md",

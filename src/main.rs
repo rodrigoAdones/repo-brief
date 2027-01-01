@@ -34,7 +34,7 @@ enum Task {
     /// Check that AGENTS.md matches the repository, without writing anything
     ///
     /// Also gives a readiness score from 0 to 100. Exits with 1 when it finds errors or the
-    /// score is below --min-score, and with 2 when it cannot run. Suggestions alone do not
+    /// score is below --min-score or --baseline, and with 2 when it cannot run. Suggestions alone do not
     /// change the exit code.
     Check {
         /// Root of the repository to check
@@ -44,6 +44,10 @@ enum Task {
         /// Fail when the readiness score is lower than this
         #[arg(long, value_name = "SCORE", value_parser = clap::value_parser!(u8).range(0..=100))]
         min_score: Option<u8>,
+
+        /// Fail when the readiness score is lower than in this earlier result of --format json
+        #[arg(long, value_name = "FILE")]
+        baseline: Option<PathBuf>,
 
         /// How to print the result
         #[arg(long, value_enum, default_value_t = Format::Text)]
@@ -98,8 +102,13 @@ fn main() -> ExitCode {
         Some(Task::Check {
             path,
             min_score,
+            baseline,
             format,
-        }) => (check(path, *min_score, *format), ExitCode::from(2), *format),
+        }) => (
+            check(path, *min_score, baseline.as_deref(), *format),
+            ExitCode::from(2),
+            *format,
+        ),
         None => (
             write(&cli.write).map(|()| ExitCode::SUCCESS),
             ExitCode::FAILURE,
@@ -122,7 +131,14 @@ fn open(path: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
-fn check(path: &Path, min_score: Option<u8>, format: Format) -> Result<ExitCode> {
+fn check(
+    path: &Path,
+    minimum: Option<u8>,
+    baseline: Option<&Path>,
+    format: Format,
+) -> Result<ExitCode> {
+    let baseline = baseline.map(check::Baseline::read).transpose()?;
+    let limits = check::Limits { minimum, baseline };
     let root = open(path)?;
     let (repo, brief) = scan::scan(&root)?;
     for warning in &brief.warnings {
@@ -130,16 +146,23 @@ fn check(path: &Path, min_score: Option<u8>, format: Format) -> Result<ExitCode>
     }
     let findings = check::run(&repo, &brief)?;
     let score = check::Score::new(&repo, &brief, &findings);
+    if let Some(baseline) = &limits.baseline {
+        for warning in baseline.warnings(score.as_ref()) {
+            format.log("warning", &warning);
+        }
+    }
     let report = match format {
-        Format::Text => check::report(&findings, score.as_ref(), min_score),
-        Format::Github => check::github::report(&root, &findings, score.as_ref(), min_score),
+        Format::Text => check::report(&findings, score.as_ref(), &limits),
+        Format::Github => check::github::report(&root, &findings, score.as_ref(), &limits),
         Format::Json => check::json::report(&findings, score.as_ref())?,
     };
     print!("{report}");
-    let too_low = match (&score, min_score) {
-        (Some(score), Some(minimum)) => score.value() < minimum,
-        (None, Some(_)) => bail!("there is no score to compare, because no project was recognized"),
-        _ => false,
+    let too_low = match &score {
+        Some(score) => !limits.failures(score).is_empty(),
+        None if limits.need_score() => {
+            bail!("there is no score to compare, because no project was recognized")
+        }
+        None => false,
     };
     Ok(if too_low || check::has_errors(&findings) {
         ExitCode::FAILURE

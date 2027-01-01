@@ -3,6 +3,7 @@
 //! An error makes CI fail, so it needs clear evidence. Anything that can be a matter of
 //! opinion, or a wrong guess, is a suggestion.
 
+mod baseline;
 mod env;
 mod gaps;
 pub mod github;
@@ -25,10 +26,40 @@ use crate::hidden;
 use crate::output::{self, AGENTS, CLAUDE};
 use crate::render;
 use crate::scan::{Brief, Repo};
+pub use baseline::Baseline;
 use managers::Manager;
 use references::Scripts;
 use score::Loss;
 pub use score::Score;
+
+/// What the score must reach. Without any, it never fails.
+#[derive(Debug, Default)]
+pub struct Limits {
+    pub minimum: Option<u8>,
+    pub baseline: Option<Baseline>,
+}
+
+impl Limits {
+    /// Whether a repository without a score fails. If the baseline has none either, nothing
+    /// got worse.
+    pub fn need_score(&self) -> bool {
+        self.minimum.is_some() || self.baseline.as_ref().is_some_and(Baseline::has_score)
+    }
+
+    /// Why the score is too low, one reason per limit.
+    pub fn failures(&self, score: &Score) -> Vec<String> {
+        let minimum = self
+            .minimum
+            .filter(|minimum| score.value() < *minimum)
+            .map(|minimum| format!("the score is below the minimum of {minimum}"));
+        let fall = self
+            .baseline
+            .as_ref()
+            .filter(|baseline| baseline.is_above(score))
+            .and_then(|baseline| baseline.change(score));
+        minimum.into_iter().chain(fall).collect()
+    }
+}
 
 /// Changed lines shown for an outdated block.
 const MAX_CHANGES: usize = 10;
@@ -178,7 +209,7 @@ pub fn has_errors(findings: &[Finding]) -> bool {
 }
 
 /// `minimum` only adds a note; the caller decides the exit code.
-pub fn report(findings: &[Finding], score: Option<&Score>, minimum: Option<u8>) -> String {
+pub fn report(findings: &[Finding], score: Option<&Score>, limits: &Limits) -> String {
     let mut out = String::new();
     for finding in findings {
         match &finding.place {
@@ -199,20 +230,16 @@ pub fn report(findings: &[Finding], score: Option<&Score>, minimum: Option<u8>) 
             let _ = writeln!(out, "    {detail}");
         }
     }
-    let (summary, too_low) = summary(findings, score, minimum);
+    let (summary, failures) = summary(findings, score, limits);
     out.push_str(&summary);
-    if let Some(too_low) = too_low {
-        let _ = writeln!(out, "{too_low}");
+    for failure in failures {
+        let _ = writeln!(out, "{failure}");
     }
     out
 }
 
-/// The last lines of the report, and a note if the score is below the minimum.
-fn summary(
-    findings: &[Finding],
-    score: Option<&Score>,
-    minimum: Option<u8>,
-) -> (String, Option<String>) {
+/// The last lines of the report, and why the score fails.
+fn summary(findings: &[Finding], score: Option<&Score>, limits: &Limits) -> (String, Vec<String>) {
     let count = |level, name: &str| {
         let count = findings.iter().filter(|f| f.level == level).count();
         format!("{count} {name}{}", if count == 1 { "" } else { "s" })
@@ -223,16 +250,19 @@ fn summary(
         count(Level::Suggestion, "suggestion")
     );
     let Some(score) = score else {
-        return (out, None);
+        return (out, Vec::new());
     };
     let _ = writeln!(out, "score: {score}");
     if let Some(unmeasured) = score.unmeasured_names() {
         let _ = writeln!(out, "not measured: {unmeasured}");
     }
-    let too_low = minimum
-        .filter(|minimum| score.value() < *minimum)
-        .map(|minimum| format!("the score is below the minimum of {minimum}"));
-    (out, too_low)
+    if let Some(baseline) = &limits.baseline
+        && !baseline.is_above(score)
+        && let Some(change) = baseline.change(score)
+    {
+        let _ = writeln!(out, "{change}");
+    }
+    (out, limits.failures(score))
 }
 
 /// Looks at the whole file, because a model also reads the comments and the generated block.

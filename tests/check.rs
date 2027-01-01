@@ -1343,6 +1343,7 @@ fn json_has_the_score_and_the_findings() {
         report,
         json!({
             "schema_version": 1,
+            "repo_brief_version": env!("CARGO_PKG_VERSION"),
             "score": 85,
             "losses": [
                 {"id": "instructions", "points": 10},
@@ -1385,6 +1386,7 @@ fn json_without_findings_has_empty_lists() {
     let dir = repo(&[]);
     let clean = json!({
         "schema_version": 1,
+            "repo_brief_version": env!("CARGO_PKG_VERSION"),
         "score": 100,
         "losses": [],
         "not_measured": [],
@@ -1520,4 +1522,178 @@ fn json_keeps_warnings_and_failures_out_of_the_output() {
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("error: AGENTS.md has incomplete"));
+}
+
+/// Saves the result of a repository in a file outside it.
+fn save_baseline(root: &Path, file: &Path) {
+    let output = run(&["check", root.to_str().unwrap(), "--format", "json"]);
+    fs::write(file, output.stdout).unwrap();
+}
+
+/// Exit code, report and error output of `check --baseline`.
+fn check_baseline(root: &Path, file: &Path, options: &[&str]) -> (i32, String, String) {
+    let mut args = vec!["check", root.to_str().unwrap(), "--baseline"];
+    args.push(file.to_str().unwrap());
+    args.extend(options);
+    let output = run(&args);
+    (
+        output.status.code().unwrap(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn a_lower_score_than_the_baseline_fails() {
+    let dir = repo(&[]);
+    let out = TempDir::new().unwrap();
+    let file = out.path().join("base.json");
+    save_baseline(dir.path(), &file);
+    let (code, report, errors) = check_baseline(dir.path(), &file, &[]);
+    assert_eq!((code, errors.as_str()), (0, ""));
+    assert!(report.ends_with("\nthe score is still 100\n"), "{report}");
+
+    fs::remove_file(dir.path().join("src/index.test.ts")).unwrap();
+    let (code, report, _) = check_baseline(dir.path(), &file, &[]);
+    assert_eq!(code, 1);
+    assert!(
+        report.ends_with("score: 75/100 (-25 tests)\nthe score fell from 100 to 75: -25 tests\n"),
+        "{report}"
+    );
+    let (code, report, _) = check_baseline(dir.path(), &file, &["--format", "github"]);
+    assert_eq!(code, 1);
+    assert!(report.ends_with("\n::error::the score fell from 100 to 75: -25 tests\n"));
+    let (code, report, _) = check_baseline(dir.path(), &file, &["--format", "json"]);
+    assert_eq!(code, 1);
+    assert_eq!(serde_json::from_str::<Value>(&report).unwrap()["score"], 75);
+    let (code, report, _) = check_baseline(dir.path(), &file, &["--min-score", "80"]);
+    assert_eq!(code, 1);
+    assert!(report.ends_with(
+        "the score is below the minimum of 80\nthe score fell from 100 to 75: -25 tests\n"
+    ));
+}
+
+#[test]
+fn only_the_total_is_compared_with_the_baseline() {
+    let dir = repo(&[]);
+    let out = TempDir::new().unwrap();
+    let file = out.path().join("base.json");
+    let test = dir.path().join("src/index.test.ts");
+    fs::remove_file(&test).unwrap();
+    save_baseline(dir.path(), &file);
+
+    fs::write(&test, "test('a', () => {});\n").unwrap();
+    let env = [
+        (".gitignore", ".env\n"),
+        ("src/api.ts", "process.env.API_URL"),
+    ];
+    for (path, text) in env {
+        write(dir.path(), path, text);
+    }
+    let (code, report, _) = check_baseline(dir.path(), &file, &[]);
+    assert_eq!(code, 0, "{report}");
+    assert!(
+        report.ends_with("\nthe score rose from 75 to 95: -5 .env.example, +25 tests\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn errors_of_the_baseline_still_fail() {
+    let dir = repo(&[]);
+    let out = TempDir::new().unwrap();
+    let file = out.path().join("base.json");
+    write(dir.path(), "CLAUDE.md", "@AGENTS.md\n\n[a](old.md)\n");
+    save_baseline(dir.path(), &file);
+    let (code, report, _) = check_baseline(dir.path(), &file, &[]);
+    assert_eq!(code, 1);
+    assert!(report.ends_with("\nthe score is still 90\n"), "{report}");
+}
+
+#[test]
+fn a_baseline_that_cannot_be_compared_does_not_run() {
+    let dir = repo(&[]);
+    let out = TempDir::new().unwrap();
+    let file = out.path().join("base.json");
+    let version = env!("CARGO_PKG_VERSION");
+    save_baseline(dir.path(), &file);
+    let text = fs::read_to_string(&file).unwrap();
+    let cases = [
+        (
+            text.replace(version, "0.0.1"),
+            "was made by repo-brief \"0.0.1\"",
+        ),
+        (
+            text.replace(version, "1\\n::error::x"),
+            "was made by repo-brief \"1\\n::error::x\"",
+        ),
+        (
+            text.replace("repo_brief_version", "other"),
+            "was made by an unknown version",
+        ),
+        (text.replace("losses", "other"), "is not a result of"),
+        (
+            text.replace("\"losses\": []", r#""losses": [{"id": "\n::error::x"}]"#),
+            "`repo-brief check --format json`\n",
+        ),
+        (String::new(), "is not a result of"),
+    ];
+    for (text, message) in cases {
+        fs::write(&file, text).unwrap();
+        let (code, report, errors) = check_baseline(dir.path(), &file, &[]);
+        assert_eq!((code, report.as_str()), (2, ""), "{message}");
+        assert!(errors.contains(message), "{errors}");
+        assert!(!errors.contains("\n::error"), "{errors}");
+    }
+    fs::remove_file(&file).unwrap();
+    let (code, _, errors) = check_baseline(dir.path(), &file, &[]);
+    assert_eq!(code, 2);
+    assert!(errors.contains("cannot read the baseline"), "{errors}");
+}
+
+#[test]
+fn a_missing_score_fails_only_if_the_baseline_had_one() {
+    let out = TempDir::new().unwrap();
+    let (with, without) = (out.path().join("a.json"), out.path().join("b.json"));
+    let known = repo(&[]);
+    save_baseline(known.path(), &with);
+    let unknown = TempDir::new().unwrap();
+    write(unknown.path(), "README.md", "");
+    run(&[unknown.path().to_str().unwrap()]);
+    save_baseline(unknown.path(), &without);
+
+    let (code, _, errors) = check_baseline(unknown.path(), &with, &[]);
+    assert_eq!(code, 2);
+    assert!(errors.contains("there is no score"), "{errors}");
+    for dir in [&known, &unknown] {
+        let (code, _, errors) = check_baseline(dir.path(), &without, &[]);
+        assert_eq!(code, 0);
+        assert!(
+            errors.contains("warning: the baseline has no score"),
+            "{errors}"
+        );
+    }
+}
+
+#[test]
+fn what_is_no_longer_measured_is_a_warning() {
+    let dir = TempDir::new().unwrap();
+    let out = TempDir::new().unwrap();
+    let file = out.path().join("base.json");
+    write(dir.path(), "Makefile", "test:\n\t./run\n");
+    write(dir.path(), "main.cpp", "");
+    run(&[dir.path().to_str().unwrap()]);
+    save_baseline(dir.path(), &file);
+    let (code, _, errors) = check_baseline(dir.path(), &file, &[]);
+    assert_eq!((code, errors.as_str()), (0, ""));
+
+    let mut before: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    before["not_measured"] = json!([{"id": "linter", "languages": ["C++"]}]);
+    fs::write(&file, before.to_string()).unwrap();
+    let (code, _, errors) = check_baseline(dir.path(), &file, &[]);
+    assert_eq!(code, 0);
+    assert!(
+        errors.ends_with("unlike in the baseline, so it can be worse: tests\n"),
+        "{errors}"
+    );
 }

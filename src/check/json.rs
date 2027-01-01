@@ -10,10 +10,13 @@ use super::unmeasured::Unmeasured;
 use super::{Finding, Kind, Level, Score};
 
 const SCHEMA_VERSION: u8 = 1;
+/// The version of this program.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Serialize)]
 struct Report<'a> {
     schema_version: u8,
+    repo_brief_version: &'static str,
     score: Option<u8>,
     losses: Vec<LossEntry>,
     not_measured: &'a [Unmeasured],
@@ -39,6 +42,7 @@ struct FindingEntry<'a> {
 pub fn report(findings: &[Finding], score: Option<&Score>) -> Result<String> {
     let report = Report {
         schema_version: SCHEMA_VERSION,
+        repo_brief_version: VERSION,
         score: score.map(Score::value),
         losses: score
             .into_iter()

@@ -31,7 +31,7 @@ crates.io requires the first version to be published by hand. After that, GitHub
 
 ## Later versions
 
-1. In a pull request, change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and move the `Unreleased` notes in `CHANGELOG.md` to a section with the version and date. Update the links at the end of the file, and the version in the CI example of `README.md`.
+1. In a pull request, change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and move the `Unreleased` notes in `CHANGELOG.md` to a section with the version and date. Update the links at the end of the file, and the versions in the CI examples of `README.md`, such as `vX.Y.Z` and "after 0.5.0".
 2. Merge it, then tag that commit on `main` with `v` and the version, and push the tag. Check the commit first: a pushed `v*` tag cannot be moved or deleted.
 3. The workflow builds and runs the binaries for each system. If one fails, nothing is published.
 4. Approve the `release` deployment on GitHub. The workflow tests, publishes to crates.io and creates the GitHub release with the binaries.
