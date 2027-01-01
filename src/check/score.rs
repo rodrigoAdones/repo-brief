@@ -7,18 +7,24 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use serde::Serialize;
+
 use super::Finding;
 use crate::scan::Brief;
 
-/// Something that costs points, in the order in which the report lists it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// Something that costs points, in the order in which the report lists it. The names are the
+/// `id` in the JSON report, so renaming one breaks the programs that read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Loss {
     Tests,
+    #[serde(rename = "agents-md")]
     Agents,
     Linter,
     Ci,
     Instructions,
     Lockfile,
+    #[serde(rename = "language-version")]
     Version,
     EnvExample,
 }
@@ -65,6 +71,11 @@ impl Score {
 
     pub fn value(&self) -> u8 {
         100 - self.0.iter().map(|loss| loss.points()).sum::<u8>()
+    }
+
+    /// What was lost, with its points.
+    pub fn losses(&self) -> impl Iterator<Item = (Loss, u8)> {
+        self.0.iter().map(|loss| (*loss, loss.points()))
     }
 }
 

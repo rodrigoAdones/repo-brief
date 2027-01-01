@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use super::references::{Fence, Scripts, code_spans, without_comments};
-use super::{Finding, Level};
+use super::{Finding, Kind, Level};
 use crate::scan::{Repo, is_task_name, only_manager};
 
 const MANAGERS: &[&str] = &["npm", "pnpm", "yarn", "bun"];
@@ -86,7 +86,10 @@ impl Manager {
         let mut findings = Vec::new();
         let mut report = |index: usize, commands: Vec<String>| {
             if let Some(message) = self.message(commands) {
-                findings.push(Finding::new(Level::Suggestion, message).at(file, Some(index + 1)));
+                findings.push(
+                    Finding::new(Level::Suggestion, Kind::OtherPackageManager, message)
+                        .at(file, Some(index + 1)),
+                );
             }
         };
         let mut context = Context::default();
