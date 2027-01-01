@@ -10,6 +10,7 @@ mod instructions;
 pub mod json;
 mod references;
 mod score;
+mod size;
 mod testing;
 
 use std::fmt::Write;
@@ -46,6 +47,7 @@ pub enum Kind {
     OutdatedBlock,
     AgentsMdNotImported,
     InvisibleCharacters,
+    InstructionsTooLong,
     MissingPath,
     MissingScript,
     ScriptInOtherDirectory,
@@ -141,6 +143,7 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
             findings.extend(references::check(repo, &scripts, file, &text));
         }
     }
+    findings.extend(size::check(repo));
     if output::claude_hides_agents(repo.root) {
         findings.push(
             Finding::new(

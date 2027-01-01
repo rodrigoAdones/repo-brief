@@ -60,6 +60,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 | Paths in code format | It ends in `/` or a known extension, and its first directory exists | Any other text that looks like a path |
 | Invisible characters | Tag characters, controls that change the direction of the text, and series of different variation selectors | Zero-width spaces and others that often arrive by copy and paste |
 | Scripts in code format or shell blocks | No manifest defines it, for npm, pnpm, Composer, Make and Just | The same for Yarn and Bun, which also run installed programs |
+| Size of `AGENTS.md` | | It is longer than what Codex reads, alone or together with those of its parent directories |
 | Tests, linter, CI, lockfile, language version, `.env.example` | | There is no sign of it |
 | What CI runs | | The repository has a command for its tests or its linter, and CI does not run them on pull requests |
 | Environment variables | | The code needs one that `.env.example` does not mention |
@@ -71,6 +72,7 @@ It follows the same rules as the scan and never writes. An error makes CI fail, 
 - Paths and scripts in code format are not checked in a line that says that something is gone, with words such as "no longer" or "does not exist".
 - Invisible characters are looked for in the whole of each file, also in comments and in the generated block, because a model reads them. The report gives their code points, such as `U+202E`, and never the characters.
 - They pass where normal text needs them: in emoji, in the flags of England, Scotland and Wales, after letters of scripts such as Arabic, Hindi or Thai, in lines with Arabic or Hebrew for the direction marks, and as a byte order mark at the start of the file.
+- Codex joins the `AGENTS.md` files from the root down to the directory where it works, and [stops at 32 KiB](https://learn.chatgpt.com/docs/agent-configuration/agents-md) by default, so the rules past that may never reach the model. `check` uses `project_doc_max_bytes` instead if a `.codex/config.toml` of the repository sets it; the closest one wins, and 0 turns the check off. An `AGENTS.override.md` counts in place of the `AGENTS.md` next to it. When a file is too long, the ones below it are not reported.
 - PHPStan and Psalm count as linters for PHP. A Node.js project with the configuration of ESLint, Biome or Oxlint has a linter, even without a script for it.
 - A library that keeps its lockfile in `.gitignore` does not need one. It is a library if `package.json` has `files` and is not private, or if `composer.json` has no other `type`.
 - `.env.example` is suggested only when the code reads a variable and `.gitignore` covers `.env`.
@@ -119,7 +121,7 @@ It prints the score and the findings as one JSON object, described in [its own d
 - **What does not apply costs nothing.** For example, a repository that reads no environment variables needs no `.env.example`. The score is not rescaled, so each row is always worth the same.
 - **A few files in another language cost nothing.** If JavaScript and TypeScript are under 5% of the source files, what a `package.json` lacks is only a suggestion, as in a C# repository that uses it for its browser tests.
 - **The linter costs points only if the main language is one whose linters are known.** Lacking one costs nothing in Java or C#, so some JavaScript next to them does not change that.
-- **Doubtful findings cost nothing**, and neither do tests or a linter without a command, checks that CI does not run, an `AGENTS.md` without the generated block or a `CLAUDE.md` that does not import it. Variables missing from an existing `.env.example` are doubtful: the code can treat one as optional in ways that `check` does not see.
+- **Doubtful findings cost nothing**, and neither do an `AGENTS.md` that is too long, tests or a linter without a command, checks that CI does not run, an `AGENTS.md` without the generated block or a `CLAUDE.md` that does not import it. Variables missing from an existing `.env.example` are doubtful: the code can treat one as optional in ways that `check` does not see.
 - **There is no score without a known project**, because most checks do not run. With `--min-score`, that exits with 2 instead of passing.
 - **It only fails when asked.** Without `--min-score`, the score does not change the exit code.
 
@@ -150,4 +152,5 @@ It prints the score and the findings as one JSON object, described in [its own d
 - `check` does not suggest a linter for Java, Kotlin, .NET and the languages known only from CI, so lacking one costs no points there.
 - Invisible characters that a text could need are accepted by the character next to them, so a few of them could still be spread over text in Arabic or Hindi, or over emoji.
 - `check` does not compare the generated block of an `AGENTS.md` outside the root with a new scan.
+- `check` does not count the instructions that each person keeps in `~/.codex`, those above the checked directory, or files with other names set in `project_doc_fallback_filenames`.
 - `check` can take a path of another repository for a broken one, if its first directory also exists here.

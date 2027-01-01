@@ -1009,6 +1009,106 @@ fn github_also_shows_why_the_check_cannot_run() {
     assert!(errors.starts_with("::error::AGENTS.md has incomplete"));
 }
 
+/// A text with exactly this many bytes.
+fn text_of(bytes: usize) -> String {
+    format!("{}\n", "a".repeat(bytes - 1))
+}
+
+#[test]
+fn a_file_longer_than_what_codex_reads_is_a_suggestion() {
+    let dir = repo(&[]);
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    let fill = |total: usize| format!("{text}{}", text_of(total - text.len()));
+
+    fs::write(&path, fill(32 * 1024)).unwrap();
+    assert!(check(dir.path()).1.starts_with("0 errors, 0 suggestions\n"));
+
+    fs::write(&path, fill(32 * 1024 + 1)).unwrap();
+    assert_eq!(
+        check(dir.path()),
+        (
+            0,
+            "AGENTS.md: suggestion: it has 32769 bytes, and Codex stops reading at 32768 (its \
+             default); shorten it or move details to files that the text mentions\n\
+             0 errors, 1 suggestion\nscore: 100/100\n"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn nested_files_count_together_with_their_parents_once() {
+    let half = text_of(17_000);
+    let dir = repo(&[
+        ("apps/AGENTS.md", &half),
+        ("apps/web/AGENTS.md", &half),
+        ("apps/web/admin/AGENTS.md", &half),
+        // Neither a sibling nor an empty file adds to the others.
+        ("libs/AGENTS.md", &half),
+        ("libs/empty/AGENTS.md", "\n"),
+        ("examples/AGENTS.md", &text_of(40_000)),
+    ]);
+    let root = fs::read(dir.path().join("AGENTS.md")).unwrap().len();
+    let (code, report) = check(dir.path());
+    assert_eq!(code, 0);
+    assert!(
+        report.starts_with(&format!(
+            "apps/web/AGENTS.md: suggestion: it has {} bytes together with those of its parent \
+             directories, and Codex",
+            root + 34_000
+        )),
+        "{report}"
+    );
+    assert!(report.contains("0 errors, 1 suggestion\n"), "{report}");
+}
+
+#[test]
+fn the_codex_configuration_of_the_repository_sets_the_limit() {
+    let long = text_of(40_000);
+    for (config, expected) in [
+        ("project_doc_max_bytes = 65536\n", None),
+        ("project_doc_max_bytes = 0\n", None),
+        (
+            "project_doc_max_bytes = 20000\n",
+            Some("20000 (set in `.codex/config.toml`)"),
+        ),
+        ("model = \"x\"\n", Some("32768 (its default)")),
+        ("not toml", Some("32768 (its default)")),
+    ] {
+        let dir = repo(&[("apps/AGENTS.md", &long), (".codex/config.toml", config)]);
+        let (_, report) = check(dir.path());
+        match expected {
+            Some(expected) => assert!(report.contains(expected), "{config}: {report}"),
+            None => assert!(report.contains(" 0 suggestions"), "{config}: {report}"),
+        }
+    }
+
+    // The closest one wins.
+    let dir = repo(&[
+        ("apps/AGENTS.md", &long),
+        (".codex/config.toml", "project_doc_max_bytes = 20000\n"),
+        ("apps/.codex/config.toml", "project_doc_max_bytes = 65536\n"),
+    ]);
+    assert!(check(dir.path()).1.contains(" 0 suggestions"));
+}
+
+#[test]
+fn an_override_counts_in_place_of_the_file_next_to_it() {
+    let dir = repo(&[
+        ("apps/AGENTS.md", &text_of(40_000)),
+        ("apps/AGENTS.override.md", "Use tabs.\n"),
+        ("libs/AGENTS.md", "Use tabs.\n"),
+        ("libs/AGENTS.override.md", &text_of(40_000)),
+    ]);
+    let (_, report) = check(dir.path());
+    assert!(
+        report.starts_with("libs/AGENTS.override.md: suggestion: "),
+        "{report}"
+    );
+    assert!(report.contains("0 errors, 1 suggestion\n"), "{report}");
+}
+
 /// Exit code and output of `check --format json`.
 fn check_json(root: &Path, options: &[&str]) -> (i32, Value) {
     let mut args = vec!["check", root.to_str().unwrap(), "--format", "json"];
@@ -1104,6 +1204,7 @@ fn json_ids_do_not_change() {
     fs::write(&agents, text.replace("npm run test", "npm run old")).unwrap();
     write(dir.path(), "CLAUDE.md", "`npm run nope` a\u{200B}b\n");
     write(dir.path(), "b/AGENTS.md", "`npm run e2e`\n");
+    write(dir.path(), "c/AGENTS.md", &text_of(40_000));
     write(dir.path(), "eslint.config.js", "");
     write(
         dir.path(),
@@ -1117,6 +1218,7 @@ fn json_ids_do_not_change() {
         ids(&report["findings"]),
         [
             "agents-md-not-imported",
+            "instructions-too-long",
             "invisible-characters",
             "missing-language-version",
             "missing-lint-command",

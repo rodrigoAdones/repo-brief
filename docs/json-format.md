@@ -68,6 +68,7 @@ The exit codes are the same as in the other formats: 0 without errors, 1 with er
 | `outdated-block` | The generated block differs from a new scan |
 | `agents-md-not-imported` | `CLAUDE.md` hides `AGENTS.md` and does not import it |
 | `invisible-characters` | There are characters that people do not see and a model reads |
+| `instructions-too-long` | An `AGENTS.md`, alone or with those of its parent directories, is longer than what Codex reads |
 | `missing-path` | A link, an import or a path in the text does not exist |
 | `missing-script` | No manifest defines a script that the text mentions |
 | `script-in-other-directory` | Only a manifest of another directory defines the script |
