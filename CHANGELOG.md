@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `repo-brief check` suggests shortening an `AGENTS.md` that is longer than what Codex reads, 32 KiB by default or `project_doc_max_bytes` in `.codex/config.toml`. A nested file counts together with those of its parent directories. The score does not change.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added
