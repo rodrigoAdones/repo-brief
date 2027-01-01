@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
 ### Added
 
 - `repo-brief check --baseline base.json` fails when the score is lower than in an earlier result of `--format json`, and says what was lost. The README shows how to compare a pull request with its base branch in GitHub Actions. The JSON has a new key for this, `repo_brief_version`.
@@ -87,7 +89,8 @@ First version.
 - `--claude` to make `CLAUDE.md` import `AGENTS.md`.
 - `--dry-run` to print the result without writing it.
 
-[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/rodrigoAdones/repo-brief/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/rodrigoAdones/repo-brief/compare/v0.2.0...v0.3.0

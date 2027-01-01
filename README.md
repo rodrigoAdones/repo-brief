@@ -97,7 +97,7 @@ In GitHub Actions, pin the version, because a newer one can generate a different
 ```yaml
 - name: Check AGENTS.md
   run: |
-    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/v0.5.0/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
+    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/v0.6.0/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
     "$RUNNER_TEMP/repo-brief" check
 ```
 
@@ -111,7 +111,7 @@ repo-brief check --format github
 
 It prints [workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands), so it needs no app, token or network. Errors are shown as errors and suggestions as notices.
 
-For scripts, dashboards and agents, versions after 0.5.0 have `--format json`. It prints one JSON object with the score and the findings, and [its format](docs/json-format.md) is documented:
+For scripts, dashboards and agents, use version 0.6.0 or later and add `--format json`. It prints one JSON object with the score and the findings, and [its format](docs/json-format.md) is documented:
 
 ```sh
 repo-brief check --format json
@@ -121,7 +121,7 @@ The exit code is 2 when the check cannot run, for example because the markers ar
 
 #### Compare with the base branch
 
-Versions after 0.5.0 have `--baseline`, which fails when the score is lower than in an earlier result of `--format json` and says why:
+Version 0.6.0 and later have `--baseline`, which fails when the score is lower than in an earlier result of `--format json` and says why:
 
 ```text
 the score fell from 90 to 75: -15 linter
@@ -135,7 +135,7 @@ In GitHub Actions, check the base branch first and then the pull request, in a w
     fetch-depth: 2 # the pull request and its base
 - name: Check AGENTS.md and the score
   run: |
-    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/vX.Y.Z/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
+    curl -fsSL https://github.com/rodrigoAdones/repo-brief/releases/download/v0.6.0/repo-brief-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" repo-brief
     git worktree add "$RUNNER_TEMP/base" HEAD^1
     # 1 means that the base has errors, and its score is still valid.
     "$RUNNER_TEMP/repo-brief" check "$RUNNER_TEMP/base" --format json > "$RUNNER_TEMP/base.json" || [ $? -eq 1 ]
