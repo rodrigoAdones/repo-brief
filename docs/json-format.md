@@ -5,6 +5,7 @@
 ```json
 {
   "schema_version": 1,
+  "repo_brief_version": "0.6.0",
   "score": 75,
   "losses": [
     { "id": "linter", "points": 15 },
@@ -35,6 +36,7 @@
 | Key | Value |
 | --- | --- |
 | `schema_version` | The version of this format, a number |
+| `repo_brief_version` | The version of repo-brief that made the result |
 | `score` | From 0 to 100, or `null` when no project was recognized |
 | `losses` | What costs points, each with its `id` and `points`. Empty when nothing was lost, and also when there is no score |
 | `not_measured` | What costs nothing only because `check` could not look at it, each with its `id` and `languages`. Empty when everything was measured, and also when there is no score |
@@ -55,10 +57,10 @@ The result has no dates or absolute paths, so the same repository gives the same
 
 ## Errors and exit codes
 
-The exit codes are the same as in the other formats: 0 without errors, 1 with errors or a score below `--min-score`, and 2 when the check cannot run. Read the code before the output:
+The exit codes are the same as in the other formats: 0 without errors, 1 with errors or a score below `--min-score` or `--baseline`, and 2 when the check cannot run. Read the code before the output:
 
-- With 2, standard output is usually empty and the reason is in the error output, as text. The exception is `--min-score` in a repository without a score, which also prints the object.
-- A score below `--min-score` changes only the exit code.
+- With 2, standard output is usually empty and the reason is in the error output, as text. The exception is a repository without a score, when `--min-score` or `--baseline` needs one, which also prints the object.
+- A score below `--min-score` or `--baseline` changes only the exit code.
 - Warnings, such as a file that could not be read, are text in the error output. Do not join it with standard output.
 
 ## Findings
@@ -102,6 +104,10 @@ The `id` is `tests`, `agents-md`, `linter`, `ci`, `instructions`, `lockfile`, `l
 ```
 
 `languages` has the names of the languages that `check` cannot read for that, and is empty if it recognized none. [The scope](v1-scope.md#what-the-score-does-not-measure) says when each one is listed.
+
+## Comparing with an earlier result
+
+`check --baseline base.json` reads this format and fails when the score is lower than in the file. The file must come from the same `repo_brief_version`. [The scope](v1-scope.md#how---baseline-works) explains what is compared.
 
 ## What can change
 

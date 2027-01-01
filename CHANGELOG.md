@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- `repo-brief check --baseline base.json` fails when the score is lower than in an earlier result of `--format json`, and says what was lost. The README shows how to compare a pull request with its base branch in GitHub Actions. The JSON has a new key for this, `repo_brief_version`.
 - `repo-brief check` says what the score takes for granted because it cannot look at it, such as `not measured: tests (C++), linter (C++)`. The points do not change.
 - `repo-brief check` suggests the right package manager when the instructions use another one, such as `npm install` in a project with `pnpm-lock.yaml`. It compares npm, pnpm, Yarn and Bun, and the score does not change.
 - `repo-brief check --format json` prints the score and the findings for scripts, dashboards and agents. Each kind of finding has a stable `id`. [The format](docs/json-format.md) says what can change between versions.

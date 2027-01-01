@@ -6,17 +6,12 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use super::{Finding, Level, Score, summary};
+use super::{Finding, Level, Limits, Score, summary};
 
 /// Annotations of each kind that GitHub keeps for one step. The rest are only in its log.
 const MAX_ANNOTATIONS: usize = 10;
 
-pub fn report(
-    root: &Path,
-    findings: &[Finding],
-    score: Option<&Score>,
-    minimum: Option<u8>,
-) -> String {
+pub fn report(root: &Path, findings: &[Finding], score: Option<&Score>, limits: &Limits) -> String {
     let prefix = prefix(root);
     let mut out = String::new();
     for level in [Level::Error, Level::Suggestion] {
@@ -44,10 +39,10 @@ pub fn report(
             let _ = writeln!(out, "{}", command(name, place, &message));
         }
     }
-    let (summary, too_low) = summary(findings, score, minimum);
+    let (summary, failures) = summary(findings, score, limits);
     out.push_str(&summary);
-    if let Some(too_low) = too_low {
-        let _ = writeln!(out, "{}", command("error", None, &too_low));
+    for failure in failures {
+        let _ = writeln!(out, "{}", command("error", None, &failure));
     }
     out
 }
