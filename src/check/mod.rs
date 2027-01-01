@@ -7,6 +7,7 @@ mod env;
 mod gaps;
 pub mod github;
 mod instructions;
+pub mod json;
 mod references;
 mod score;
 mod testing;
@@ -15,6 +16,7 @@ use std::fmt::Write;
 use std::ops::Range;
 
 use anyhow::Result;
+use serde::Serialize;
 
 use crate::hidden;
 use crate::output::{self, AGENTS, CLAUDE};
@@ -27,15 +29,42 @@ pub use score::Score;
 /// Changed lines shown for an outdated block.
 const MAX_CHANGES: usize = 10;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Level {
     Error,
     Suggestion,
 }
 
+/// What a finding is about, whatever its message says. The names are the `id` in the JSON
+/// report, so renaming one breaks the programs that read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    MissingAgentsMd,
+    MissingBlock,
+    OutdatedBlock,
+    AgentsMdNotImported,
+    InvisibleCharacters,
+    MissingPath,
+    MissingScript,
+    ScriptInOtherDirectory,
+    MissingTests,
+    MissingTestCommand,
+    MissingLinter,
+    MissingLintCommand,
+    MissingCi,
+    UncheckedPullRequests,
+    MissingLockfile,
+    MissingLanguageVersion,
+    MissingEnvExample,
+    UndocumentedVariables,
+}
+
 #[derive(Debug)]
 pub struct Finding {
     level: Level,
+    kind: Kind,
     /// File and line, or only the file.
     place: Option<(String, Option<usize>)>,
     message: String,
@@ -45,9 +74,10 @@ pub struct Finding {
 }
 
 impl Finding {
-    fn new(level: Level, message: impl Into<String>) -> Self {
+    fn new(level: Level, kind: Kind, message: impl Into<String>) -> Self {
         Self {
             level,
+            kind,
             place: None,
             message: message.into(),
             details: Vec::new(),
@@ -73,6 +103,7 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
         None => findings.push(
             Finding::new(
                 Level::Error,
+                Kind::MissingAgentsMd,
                 "the file does not exist; run `repo-brief` to create it",
             )
             .at(AGENTS, None)
@@ -89,6 +120,7 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
                     findings.push(
                         Finding::new(
                             Level::Suggestion,
+                            Kind::MissingBlock,
                             "there is no generated block; run `repo-brief --append` to add it",
                         )
                         .at(AGENTS, None),
@@ -113,6 +145,7 @@ pub fn run(repo: &Repo, brief: &Brief) -> Result<Vec<Finding>> {
         findings.push(
             Finding::new(
                 Level::Suggestion,
+                Kind::AgentsMdNotImported,
                 "it does not import AGENTS.md, so Claude Code does not read AGENTS.md by default; \
                  run `repo-brief --claude` to add the import",
             )
@@ -196,7 +229,7 @@ fn invisible(file: &str, text: &str) -> Vec<Finding> {
                 hidden::names(&found.dangerous)
             );
             findings.push(
-                Finding::new(Level::Error, message)
+                Finding::new(Level::Error, Kind::InvisibleCharacters, message)
                     .at(file, Some(index + 1))
                     .costs(Loss::Instructions),
             );
@@ -206,7 +239,10 @@ fn invisible(file: &str, text: &str) -> Vec<Finding> {
                 "invisible characters, often from copy and paste: {}",
                 hidden::names(&found.doubtful)
             );
-            findings.push(Finding::new(Level::Suggestion, message).at(file, Some(index + 1)));
+            findings.push(
+                Finding::new(Level::Suggestion, Kind::InvisibleCharacters, message)
+                    .at(file, Some(index + 1)),
+            );
         }
     }
     findings
@@ -240,6 +276,7 @@ fn outdated(current: &str, block: &str) -> Option<Finding> {
     }
     let mut finding = Finding::new(
         Level::Error,
+        Kind::OutdatedBlock,
         "the generated block is out of date; run `repo-brief` to update it",
     )
     .at(AGENTS, None)

@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `repo-brief check --format json` prints the score and the findings for scripts, dashboards and agents. Each kind of finding has a stable `id`. [The format](docs/json-format.md) says what can change between versions.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::instructions::{GEMINI, scope};
 use super::score::Loss;
-use super::{Finding, Level, without};
+use super::{Finding, Kind, Level, without};
 use crate::output::CLAUDE;
 use crate::scan::{Repo, SKIPPED, ancestors, is_safe, is_task_name, join, language};
 
@@ -63,9 +63,9 @@ pub fn check(repo: &Repo, scripts: &Scripts, file: &str, text: &str) -> Vec<Find
                 }
             }
         }
-        for (level, message) in problems {
+        for (level, kind, message) in problems {
             if seen.insert((index, message.clone())) {
-                let finding = Finding::new(level, message).at(file, Some(index + 1));
+                let finding = Finding::new(level, kind, message).at(file, Some(index + 1));
                 findings.push(match level {
                     Level::Error => finding.costs(Loss::Instructions),
                     Level::Suggestion => finding,
@@ -89,7 +89,7 @@ fn says_it_is_gone(line: &str) -> bool {
     .any(|words| line.contains(words))
 }
 
-type Problem = (Level, String);
+type Problem = (Level, Kind, String);
 
 struct Fence {
     marker: char,
@@ -236,7 +236,11 @@ fn broken_link(repo: &Repo, dirs: &[&str], target: impl AsRef<str>) -> Option<Pr
         return None;
     }
     let path = paths.first()?;
-    Some((Level::Error, format!("`{path}` does not exist")))
+    Some((
+        Level::Error,
+        Kind::MissingPath,
+        format!("`{path}` does not exist"),
+    ))
 }
 
 /// Undoes `%20` and the like.
@@ -379,7 +383,7 @@ fn broken_path(repo: &Repo, dir: &str, text: &str) -> Option<Problem> {
     } else {
         "looks like a path that does not exist"
     };
-    Some((level, format!("`{path}{slash}` {verb}")))
+    Some((level, Kind::MissingPath, format!("`{path}{slash}` {verb}")))
 }
 
 /// `src/main.rs:42`, `src/main.rs:4-9` and `src/main.rs#L42` are `src/main.rs`.
@@ -488,7 +492,7 @@ impl Scripts {
             let near = places.any(|place| is_inside(place, dir) || is_inside(dir, place));
             return (!near).then(|| {
                 let message = format!("only the {place} of another directory defines `{name}`");
-                (Level::Suggestion, message)
+                (Level::Suggestion, Kind::ScriptInOtherDirectory, message)
             });
         }
         // These two also run the programs that dependencies install.
@@ -497,7 +501,11 @@ impl Scripts {
         } else {
             Level::Error
         };
-        Some((level, format!("no {place} defines `{name}`")))
+        Some((
+            level,
+            Kind::MissingScript,
+            format!("no {place} defines `{name}`"),
+        ))
     }
 }
 
